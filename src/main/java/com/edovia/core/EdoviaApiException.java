@@ -28,6 +28,8 @@ public class EdoviaApiException extends EdoviaException {
     public static final String NOT_FOUND = "not_found";
     /** The request clashes with the resource's current state, such as confirming a cancelled delivery. */
     public static final String CONFLICT = "conflict";
+    /** The feature isn't set up on this Edovia, for example launcher manifests without a signing key. */
+    public static final String UNAVAILABLE = "unavailable";
     /** Too many requests. */
     public static final String RATE_LIMITED = "rate_limited";
     /** Something went wrong on Edovia's side. */

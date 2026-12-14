@@ -69,6 +69,7 @@ public final class EdoviaClient implements AutoCloseable {
     private final List<HeartbeatTask> tasks = new CopyOnWriteArrayList<>();
     private final Players players = new Players(this);
     private final Deliveries deliveries = new Deliveries(this);
+    private final Launcher launcher = new Launcher(this);
 
     private EdoviaClient(Transport transport) {
         this.transport = transport;
@@ -273,6 +274,15 @@ public final class EdoviaClient implements AutoCloseable {
      */
     public Deliveries deliveries() {
         return deliveries;
+    }
+
+    /**
+     * The calls a launcher makes: server info, look, clients and signed manifests. They need no key.
+     *
+     * @return the launcher client
+     */
+    public Launcher launcher() {
+        return launcher;
     }
 
     // ---------------------------------------------------------------- Lifecycle
