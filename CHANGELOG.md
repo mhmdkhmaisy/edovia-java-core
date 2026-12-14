@@ -4,6 +4,22 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+Works with Edovia API v1 (Edovia 0.14).
+
+### Added
+- `launcher()` returns launcher calls that need no key:
+  - `info(serverId)` returns `LauncherInfo` with the server, its status, `LauncherBranding`, `LauncherClient`s and `NewsItem`s;
+  - `manifest(serverId, clientId, TrustedKey)` returns a checked `ClientManifest`. Each has an async version.
+- `TrustedKey`: the Ed25519 public key built into a launcher, using the JDK's own Ed25519 support, so there are still no dependencies.
+- Manifest checks: the signature over the exact payload, the format version, that the manifest is for the requested server and client, safe relative paths, the Java option allowlist, SHA-256 and size shapes, and that the main file is present. Any failure throws `EdoviaManifestException`.
+- `ClientInstaller`:
+  - downloads only changed files and checks each download's size and SHA-256 before an atomic move into place;
+  - retries a failed download, reports progress (`InstallProgress`) and returns an `InstallResult`;
+  - removes leftovers it installed itself, offers `verifyAll` for repairs, plus `isUpToDate`, `launchCommand` and `launch`.
+- `EdoviaApiException.UNAVAILABLE`.
+
 ## [0.2.0] - 2026-12-14
 
 Works with Edovia API v1 (Edovia 0.11).
@@ -30,6 +46,7 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
 - MIT license.
 
-[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mhmdkhmaisy/edovia-java-core/releases/tag/v0.1.0

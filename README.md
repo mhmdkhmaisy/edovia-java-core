@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.2.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.3.0")
 }
 ```
 
@@ -51,7 +51,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.2.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.3.0'
 }
 ```
 
@@ -68,7 +68,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.2.0</version>
+    <version>v0.3.0</version>
 </dependency>
 ```
 
@@ -164,6 +164,27 @@ edovia.deliveries().failAsync(delivery.id(), "Inventory full", true);
 
 A claim lasts 10 minutes. Anything not confirmed by then goes back to the queue, so a crash never loses a reward. Confirming is safe to repeat. To be sure a reward is never given twice, even if a confirm didn't get through, store `delivery.id()` with the player and skip IDs you've seen.
 
+### Build a launcher
+
+The launcher calls need no API key, so use a public client. Never put a server's API key in a launcher. Build in the Ed25519 public key that Edovia signs manifests with (`php artisan edovia:launcher:keygen` prints it on your Edovia) so the launcher can tell a manifest is genuine.
+
+```java
+EdoviaClient edovia = EdoviaClient.createPublic();
+TrustedKey key = TrustedKey.of(EDOVIA_PUBLIC_KEY);
+
+LauncherInfo info = edovia.launcher().info(SERVER_ID);   // look, status, clients, news
+LauncherClient client = info.defaultClient();
+
+ClientManifest manifest = edovia.launcher().manifest(SERVER_ID, client.id(), key);   // signature checked
+ClientInstaller installer = new ClientInstaller(gameFolder.resolve(client.id()));
+if (!installer.isUpToDate(manifest)) {
+    installer.install(manifest, progress -> showProgress(progress.fraction()));
+}
+installer.launch(manifest);
+```
+
+`manifest()` refuses anything that doesn't verify. That covers a bad signature, a manifest for another server or client, a path that leaves the client folder, or a Java option other than `-Xmx`, `-Xms` and `-D`. It throws `EdoviaManifestException`, and you should install nothing then. `install()` downloads only changed files, and checks each one's size and SHA-256 before it replaces anything. It removes files from older versions that it installed itself, and leaves the player's own files alone.
+
 ### Errors
 
 Failed calls throw an unchecked `EdoviaException`:
@@ -173,6 +194,7 @@ Failed calls throw an unchecked `EdoviaException`:
 | `EdoviaAuthException` | The key is wrong, revoked or expired, or lacks the ability the call needs. |
 | `EdoviaRateLimitException` | Too many requests, and waiting it out wasn't possible. Has `retryAfter()`. |
 | `EdoviaApiException` | Any other API error. Has `statusCode()`, `errorCode()` and, for invalid data, `details()`. |
+| `EdoviaManifestException` | A launcher manifest or download failed a check. Install nothing. |
 | `EdoviaException` | Edovia couldn't be reached, even after retries. |
 
 Async calls complete with the same exceptions. Messages never contain your API key.
