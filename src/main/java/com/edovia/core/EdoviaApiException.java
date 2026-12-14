@@ -26,6 +26,8 @@ public class EdoviaApiException extends EdoviaException {
     public static final String FORBIDDEN = "forbidden";
     /** The server or resource doesn't exist. */
     public static final String NOT_FOUND = "not_found";
+    /** The request clashes with the resource's current state, such as confirming a cancelled delivery. */
+    public static final String CONFLICT = "conflict";
     /** Too many requests. */
     public static final String RATE_LIMITED = "rate_limited";
     /** Something went wrong on Edovia's side. */

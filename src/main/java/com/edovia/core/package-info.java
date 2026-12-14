@@ -11,6 +11,10 @@
  *
  * // Or send one yourself:
  * edovia.heartbeat(42);
+ *
+ * // Players and rewards:
+ * edovia.players().loginAsync(player.getId(), player.getName());
+ * edovia.deliveries().claimAsync(player.getId(), player.getName());
  * }</pre>
  *
  * <p>Everything public in this package is a stable contract and follows semantic versioning.

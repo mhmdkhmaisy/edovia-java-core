@@ -4,6 +4,16 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Works with Edovia API v1 (Edovia 0.11).
+
+### Added
+- `players()`: `login`, `logout` and `sync`, each with an async version. `login` and `logout` take your game's player ID (text or number) and name, or a name alone. `sync` sends everyone online and returns a `SyncResult`. New types: `Player` and `OnlinePlayer`. Needs the `players:write` ability.
+- `deliveries()`: `claim` for one player, `claimAny(limit)`, `confirm` and `fail(reason, retry)`, each with an async version. `Delivery` carries its ID, player, label, items (`DeliveryItem` with `idAsInt()`), source, status and claim deadline. Confirming is safe to repeat. Needs the `deliveries:write` ability.
+- `EdoviaApiException.CONFLICT` for the API's new `conflict` error (409).
+- Player IDs, names, delivery IDs and limits are checked before any request.
+
 ## [0.1.0] - 2026-12-14
 
 First release. Works with Edovia API v1 (Edovia 0.3).
@@ -20,5 +30,6 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
 - MIT license.
 
-[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mhmdkhmaisy/edovia-java-core/releases/tag/v0.1.0

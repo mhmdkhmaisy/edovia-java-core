@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.1.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.2.0")
 }
 ```
 
@@ -51,7 +51,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.1.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.2.0'
 }
 ```
 
@@ -68,7 +68,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.1.0</version>
+    <version>v0.2.0</version>
 </dependency>
 ```
 
@@ -129,6 +129,40 @@ System.out.println(server.name() + " is " + (server.status().online() ? "online"
 EdoviaClient pub = EdoviaClient.createPublic();
 Server info = pub.publicServer("01m9tn7kdztthj0zpnt5z3af5g"); // the public ID from the API keys page
 ```
+
+### Track players
+
+Needs the "Report player logins, logouts and who is online" ability. Pass your game's permanent player ID when it has one, so a name change keeps the same player.
+
+```java
+// On login and logout:
+edovia.players().loginAsync(player.getId(), player.getName());
+edovia.players().logoutAsync(player.getId(), player.getName());
+
+// After a restart, or every few minutes, send everyone online. Anyone not in the list is logged out:
+edovia.players().syncAsync(world.getPlayers().stream()
+        .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
+        .toList());
+```
+
+### Hand out rewards
+
+Needs the "Collect and confirm rewards to hand out in game" ability. Rewards sent from the dashboard and vote rewards wait in Edovia until your server claims them. Claim, give, then confirm:
+
+```java
+edovia.deliveries().claimAsync(player.getId(), player.getName()).thenAccept(deliveries ->
+    World.submit(() -> {                     // back on the game thread, however your base does that
+        for (Delivery delivery : deliveries) {
+            delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
+            edovia.deliveries().confirmAsync(delivery.id());
+        }
+    }));
+
+// If it can't be given now, put it back in the queue (or pass false to mark it failed for your team):
+edovia.deliveries().failAsync(delivery.id(), "Inventory full", true);
+```
+
+A claim lasts 10 minutes. Anything not confirmed by then goes back to the queue, so a crash never loses a reward. Confirming is safe to repeat. To be sure a reward is never given twice, even if a confirm didn't get through, store `delivery.id()` with the player and skip IDs you've seen.
 
 ### Errors
 
