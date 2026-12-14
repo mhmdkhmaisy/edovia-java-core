@@ -32,6 +32,10 @@ import java.util.regex.Pattern;
  * // Report status every 60 seconds on a background thread:
  * edovia.startHeartbeats(() -> world.getPlayers().size());
  *
+ * // Players and rewards:
+ * edovia.players().loginAsync(player.getId(), player.getName());
+ * edovia.deliveries().claimAsync(player.getId(), player.getName());
+ *
  * // On shutdown:
  * edovia.close();
  * }</pre>
@@ -63,6 +67,8 @@ public final class EdoviaClient implements AutoCloseable {
 
     private final Transport transport;
     private final List<HeartbeatTask> tasks = new CopyOnWriteArrayList<>();
+    private final Players players = new Players(this);
+    private final Deliveries deliveries = new Deliveries(this);
 
     private EdoviaClient(Transport transport) {
         this.transport = transport;
@@ -249,6 +255,26 @@ public final class EdoviaClient implements AutoCloseable {
                 .thenApply(data -> toServer(asMap(data)));
     }
 
+    // ---------------------------------------------------------------- Players and deliveries
+
+    /**
+     * Reports logins, logouts and who is online. Needs the {@code players:write} ability.
+     *
+     * @return the players client
+     */
+    public Players players() {
+        return players;
+    }
+
+    /**
+     * Claims and confirms rewards to give players in game. Needs the {@code deliveries:write} ability.
+     *
+     * @return the deliveries client
+     */
+    public Deliveries deliveries() {
+        return deliveries;
+    }
+
     // ---------------------------------------------------------------- Lifecycle
 
     /**
@@ -291,7 +317,11 @@ public final class EdoviaClient implements AutoCloseable {
         tasks.remove(task);
     }
 
-    private static <T> T await(CompletableFuture<T> future) {
+    Transport transport() {
+        return transport;
+    }
+
+    static <T> T await(CompletableFuture<T> future) {
         try {
             return future.get();
         } catch (InterruptedException e) {
@@ -316,7 +346,7 @@ public final class EdoviaClient implements AutoCloseable {
 
     // ---------------------------------------------------------------- Mapping
 
-    private static Map<?, ?> asMap(Object data) {
+    static Map<?, ?> asMap(Object data) {
         if (!(data instanceof Map)) {
             throw new EdoviaException("Edovia sent an unexpected response");
         }
@@ -347,17 +377,22 @@ public final class EdoviaClient implements AutoCloseable {
                 instant(data, "last_heartbeat_at"));
     }
 
-    private static String string(Map<?, ?> data, String key) {
+    static String string(Map<?, ?> data, String key) {
         Object value = data.get(key);
         return value == null ? null : String.valueOf(value);
     }
 
-    private static Integer integer(Map<?, ?> data, String key) {
+    static int intOr(Map<?, ?> data, String key, int fallback) {
+        Integer value = integer(data, key);
+        return value == null ? fallback : value;
+    }
+
+    static Integer integer(Map<?, ?> data, String key) {
         Object value = data.get(key);
         return value instanceof Number ? ((Number) value).intValue() : null;
     }
 
-    private static Instant instant(Map<?, ?> data, String key) {
+    static Instant instant(Map<?, ?> data, String key) {
         Object value = data.get(key);
         if (!(value instanceof String)) {
             return null;
