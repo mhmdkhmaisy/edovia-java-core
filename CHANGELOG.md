@@ -4,6 +4,11 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- `ClientInstaller.javaHome(Path)`: start the client with a bundled Java (for example the one a Windows launcher ships with) instead of the Java the caller runs on.
+
 ## [0.4.0] - 2026-12-15
 
 Works with Edovia API v1 (Edovia 0.17).
@@ -57,7 +62,8 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
 - MIT license.
 
-[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...v0.2.0

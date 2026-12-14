@@ -245,6 +245,20 @@ class LauncherTest {
     }
 
     @Test
+    void theLaunchCommandCanUseABundledJava() throws Exception {
+        Path home = dir.resolve("runtime");
+        String exe = System.getProperty("os.name", "").toLowerCase().contains("win") ? "javaw.exe" : "java";
+        Files.createDirectories(home.resolve("bin"));
+        Path java = Files.createFile(home.resolve("bin").resolve(exe));
+        java.toFile().setExecutable(true);
+
+        ClientManifest m = manifest("v1", Map.of("client.jar", "jar"));
+        List<String> command = new ClientInstaller(dir.resolve("game")).javaHome(home).launchCommand(m);
+
+        assertEquals(java.toAbsolutePath().normalize().toString(), command.get(0));
+    }
+
+    @Test
     void pathRulesMatchTheServer() {
         for (String ok : List.of("client.jar", "lib/a b.jar", "cache/main_file_cache.idx0")) {
             assertTrue(ClientPaths.isSafe(ok), ok);

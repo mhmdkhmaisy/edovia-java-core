@@ -53,6 +53,7 @@ public final class ClientInstaller {
     private final Path folder;
     private final HttpClient http;
     private boolean verifyAll;
+    private Path javaHome;
 
     /**
      * Creates an installer for a folder, which is created if needed.
@@ -88,6 +89,19 @@ public final class ClientInstaller {
      */
     public ClientInstaller verifyAll(boolean verifyAll) {
         this.verifyAll = verifyAll;
+        return this;
+    }
+
+    /**
+     * Starts the client with the Java installed in this folder, for example one bundled with a
+     * launcher, instead of the Java the caller runs on.
+     *
+     * @param javaHome a Java home folder (the one that holds {@code bin}), or {@code null} for the
+     *     Java this runs on
+     * @return this installer
+     */
+    public ClientInstaller javaHome(Path javaHome) {
+        this.javaHome = javaHome == null ? null : javaHome.toAbsolutePath().normalize();
         return this;
     }
 
@@ -182,7 +196,8 @@ public final class ClientInstaller {
     }
 
     /**
-     * Returns the command that starts the client: this Java, the client's options, then
+     * Returns the command that starts the client: this Java (or the one set with
+     * {@link #javaHome(Path)}), the client's options, then
      * {@code -jar} and its main file.
      *
      * @param manifest the installed version's manifest
@@ -190,7 +205,7 @@ public final class ClientInstaller {
      */
     public List<String> launchCommand(ClientManifest manifest) {
         List<String> command = new ArrayList<>();
-        command.add(javaExecutable());
+        command.add(javaExecutable(javaHome != null ? javaHome : Path.of(System.getProperty("java.home"))));
         for (String arg : manifest.javaArgs()) {
             if (!ClientPaths.isAllowedJavaArg(arg)) {
                 throw new EdoviaManifestException("Java option not allowed: " + arg);
@@ -380,8 +395,8 @@ public final class ClientInstaller {
         }
     }
 
-    private static String javaExecutable() {
-        Path bin = Path.of(System.getProperty("java.home"), "bin");
+    static String javaExecutable(Path home) {
+        Path bin = home.resolve("bin");
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         for (String name : windows ? new String[] {"javaw.exe", "java.exe"} : new String[] {"java"}) {
             if (Files.isExecutable(bin.resolve(name))) {

@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.4.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.5.0")
 }
 ```
 
@@ -51,7 +51,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.4.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.5.0'
 }
 ```
 
@@ -68,7 +68,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.4.0</version>
+    <version>v0.5.0</version>
 </dependency>
 ```
 
