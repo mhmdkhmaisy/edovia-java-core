@@ -124,11 +124,25 @@ class LauncherTest {
         assertEquals("Shadow Realm", info.name());
         assertEquals(42, info.status().onlinePlayers());
         assertEquals("gaming", info.branding().template());
+        assertEquals("arena", info.branding().theme(), "an older Edovia without a theme maps gaming to Arena");
+        assertFalse(info.branding().compact());
         assertEquals("#ff0055", info.branding().accent());
         assertFalse(info.branding().showNews());
         assertEquals(CLIENT, info.defaultClient().id());
         assertEquals(123, info.clients().get(0).size());
         assertEquals("Update", info.news().get(0).title());
+    }
+
+    @Test
+    void infoReadsTheWebsiteThemeAndLayout() {
+        api.reply(200, "{\"data\":{\"server\":{\"id\":\"" + SERVER + "\",\"name\":\"Realm\",\"status\":null},"
+                + "\"branding\":{\"template\":\"compact\",\"theme\":\"daybreak\",\"title\":\"Realm\"},\"clients\":[],\"news\":[]}}");
+
+        LauncherBranding b = EdoviaClient.builder().baseUrl(api.url()).build().launcher().info(SERVER).branding();
+
+        assertEquals("daybreak", b.theme());
+        assertTrue(b.compact());
+        assertEquals("#8b5cf6", b.accent());
     }
 
     @Test

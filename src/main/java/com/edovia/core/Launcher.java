@@ -194,7 +194,8 @@ public final class Launcher {
         Object status = server.get("status");
 
         LauncherBranding branding = new LauncherBranding(
-                orDefault(EdoviaClient.string(b, "template"), "modern_dark"),
+                orDefault(EdoviaClient.string(b, "template"), "full"),
+                orDefault(EdoviaClient.string(b, "theme"), "gaming".equals(EdoviaClient.string(b, "template")) ? "arena" : "nightfall"),
                 orDefault(EdoviaClient.string(b, "title"), EdoviaClient.string(server, "name")),
                 EdoviaClient.string(b, "tagline"),
                 orDefault(EdoviaClient.string(b, "accent"), "#8b5cf6"),
