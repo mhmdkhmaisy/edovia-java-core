@@ -1,0 +1,5 @@
+# JitPack builds this repo on demand for Gradle/Maven users (works once the repo is public).
+jdk:
+  - openjdk17
+install:
+  - ./mvnw -B install -DskipTests

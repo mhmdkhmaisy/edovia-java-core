@@ -1,0 +1,19 @@
+/**
+ * The Edovia Java client.
+ *
+ * <p>Start with {@link com.edovia.core.EdoviaClient}:
+ *
+ * <pre>{@code
+ * EdoviaClient edovia = EdoviaClient.create(System.getenv("EDOVIA_SERVER_KEY"));
+ *
+ * // Report status every 60 seconds on a background thread:
+ * edovia.startHeartbeats(() -> world.getPlayers().size());
+ *
+ * // Or send one yourself:
+ * edovia.heartbeat(42);
+ * }</pre>
+ *
+ * <p>Everything public in this package is a stable contract and follows semantic versioning.
+ * Classes in {@code com.edovia.core.internal} are not, and may change in any release.
+ */
+package com.edovia.core;

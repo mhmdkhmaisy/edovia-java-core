@@ -1,4 +1,5 @@
-﻿.gradle/
+target/
+.gradle/
 build/
 out/
 *.class

@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to edovia-java-core are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). The release notes on GitHub are taken from this file.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-14
+
+First release. Works with Edovia API v1 (Edovia 0.3).
+
+### Added
+- `EdoviaClient` with `create(key)`, `createPublic()` and a builder (timeout, retries, base URL, custom `HttpClient`).
+- Heartbeats: `heartbeat(int)`, `heartbeat(Heartbeat)` and async versions. `Heartbeat` carries the player count, player cap, version and maintenance flag, and checks them against the API's limits.
+- Automatic heartbeats on a daemon thread: `startHeartbeats(IntSupplier)` and `heartbeats()` (interval, error and success handlers). `close()` stops them.
+- Server info: `server()` for the key's server and `publicServer(id)` for any server without a key, with async versions.
+- Typed errors: `EdoviaException`, `EdoviaApiException` (status, error code, validation details), `EdoviaAuthException` and `EdoviaRateLimitException` (`retryAfter()`).
+- Retries with backoff on network errors, timeouts, HTTP 5xx and short rate limits. Redirects are never followed, so the key can't be sent to another host.
+- No runtime dependencies (a small built-in JSON parser). Java 17+.
+- Javadoc on the whole public API, checked strictly in the build.
+- Releases: the jar, sources jar and javadoc jar on GitHub Releases, plus GitHub Packages and JitPack for Gradle and Maven.
+
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mhmdkhmaisy/edovia-java-core/releases/tag/v0.1.0
