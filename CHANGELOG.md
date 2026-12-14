@@ -4,6 +4,17 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Works with Edovia API v1 (Edovia 0.17).
+
+### Added
+- `LauncherBranding.theme()`: the server's website theme (`nightfall`, `arena` or `daybreak`), so a launcher can match the website. With an older Edovia it is worked out from the template.
+- `LauncherBranding.compact()`: whether to use the compact layout.
+
+### Changed
+- `LauncherBranding.template()` is now the layout, `full` or `compact`. Older values still read correctly through `compact()`. The record has a new `theme` component, so code that calls its constructor needs the extra argument.
+
 ## [0.3.0] - 2026-12-14
 
 Works with Edovia API v1 (Edovia 0.14).
@@ -46,7 +57,8 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
 - MIT license.
 
-[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mhmdkhmaisy/edovia-java-core/releases/tag/v0.1.0
