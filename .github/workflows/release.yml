@@ -1,14 +1,13 @@
 name: release
 
 # Push a tag like v0.1.0 (matching <version> in pom.xml) to publish a release:
-# the jars go to GitHub Releases and the package goes to GitHub Packages.
+# the jars go to GitHub Releases. JitPack builds the tag for Gradle/Maven users on demand.
 on:
   push:
     tags: ['v*']
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
   release:
@@ -21,9 +20,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-          server-id: github
-          server-username: GITHUB_ACTOR
-          server-password: GITHUB_TOKEN
 
       - name: Check the tag matches pom.xml
         run: |
@@ -56,8 +52,3 @@ jobs:
             "target/edovia-java-core-$VERSION-javadoc.jar" \
             --title "Edovia Java Core $VERSION" \
             --notes-file release-notes.md
-
-      - name: Publish to GitHub Packages
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./mvnw -B deploy -DskipTests

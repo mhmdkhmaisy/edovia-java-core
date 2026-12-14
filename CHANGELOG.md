@@ -17,7 +17,8 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Retries with backoff on network errors, timeouts, HTTP 5xx and short rate limits. Redirects are never followed, so the key can't be sent to another host.
 - No runtime dependencies (a small built-in JSON parser). Java 17+.
 - Javadoc on the whole public API, checked strictly in the build.
-- Releases: the jar, sources jar and javadoc jar on GitHub Releases, plus GitHub Packages and JitPack for Gradle and Maven.
+- Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
+- MIT license.
 
 [Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/mhmdkhmaisy/edovia-java-core/releases/tag/v0.1.0

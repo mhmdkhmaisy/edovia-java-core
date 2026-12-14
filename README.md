@@ -74,44 +74,6 @@ dependencies {
 
 Gradle and Maven download the sources and Javadoc jars for your IDE automatically.
 
-### 3. Gradle or Maven via GitHub Packages
-
-Every release is also published to GitHub Packages as `com.edovia:edovia-java-core`. GitHub requires a sign-in to download packages, even public ones. Create a [personal access token](https://github.com/settings/tokens) with the `read:packages` scope.
-
-**Gradle (Kotlin DSL)**
-
-```kotlin
-repositories {
-    maven("https://maven.pkg.github.com/mhmdkhmaisy/edovia-java-core") {
-        credentials {
-            username = System.getenv("GITHUB_ACTOR")
-            password = System.getenv("GITHUB_TOKEN")
-        }
-    }
-}
-
-dependencies {
-    implementation("com.edovia:edovia-java-core:0.1.0")
-}
-```
-
-**Maven:** add a server with id `github` and your token to `~/.m2/settings.xml`, then:
-
-```xml
-<repositories>
-    <repository>
-        <id>github</id>
-        <url>https://maven.pkg.github.com/mhmdkhmaisy/edovia-java-core</url>
-    </repository>
-</repositories>
-
-<dependency>
-    <groupId>com.edovia</groupId>
-    <artifactId>edovia-java-core</artifactId>
-    <version>0.1.0</version>
-</dependency>
-```
-
 ## Usage
 
 Create an API key on your server's **API keys** page in Edovia, with the "Report online status and player count" ability. Keep it in your server config or an environment variable. **Never put it in your client or launcher.**
@@ -213,8 +175,8 @@ Use `mvnw.cmd` on Windows. The wrapper downloads the right Maven version, so you
 
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a new version section, and set `<version>` in `pom.xml` to match.
 2. Merge to `main`, then tag it: `git tag v0.1.0 && git push origin v0.1.0`.
-3. The `release` workflow checks the tag matches `pom.xml`, builds, attaches the three jars to a GitHub release with the changelog section as notes, and publishes to GitHub Packages. JitPack builds the tag the first time someone asks for it.
+3. The `release` workflow checks the tag matches `pom.xml`, builds, attaches the three jars to a GitHub release with the changelog section as notes, and JitPack builds the tag the first time someone asks for it.
 
 ## License
 
-Proprietary. All rights reserved.
+[MIT](LICENSE)
