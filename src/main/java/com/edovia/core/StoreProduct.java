@@ -38,6 +38,19 @@ public record StoreProduct(
 
     /**
      * Copies the items.
+     *
+     * @param id the product's ID
+     * @param slug its short name in links
+     * @param name its name
+     * @param description its description in Markdown, or {@code null}
+     * @param categoryId the category it is in, or {@code null}
+     * @param price its normal price
+     * @param sale the sale running on it now, or {@code null}
+     * @param featured {@code true} if the team marked it featured
+     * @param maxQuantity the most a player can buy in one order
+     * @param items what the player gets
+     * @param imageUrl its picture, or {@code null}
+     * @param url its website store link, or {@code null}
      */
     public StoreProduct {
         items = items == null ? List.of() : List.copyOf(items);

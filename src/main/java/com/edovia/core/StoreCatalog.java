@@ -29,6 +29,15 @@ public record StoreCatalog(
 
     /**
      * Copies the lists.
+     *
+     * @param open {@code true} if the store is open
+     * @param canBuy {@code true} if players can check out now
+     * @param currency the store's currency
+     * @param notice the team's note, or {@code null}
+     * @param storeUrl the website store, or {@code null}
+     * @param categories the categories that have products
+     * @param products what is for sale
+     * @param fetchedAt when this catalog was read
      */
     public StoreCatalog {
         categories = categories == null ? List.of() : List.copyOf(categories);
