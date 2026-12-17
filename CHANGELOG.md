@@ -4,6 +4,26 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+Works with Edovia API v1 (Edovia 0.34). The new calls need Edovia 0.34; everything else still works with older versions.
+
+### Added
+- `DeliveryPoller` (`deliveries().poller()`): claims rewards for the players online every 30 seconds on a background thread, hands each one to a `DeliveryHandler`, and confirms it or puts it back (`DeliveryOutcome.delivered()`, `retryLater(reason)`, `failed(reason)`). A handler that throws marks the delivery failed. `pollNow()` checks right away, for example on `::claim`. `anyPlayer()` claims for everyone, for games that deliver offline.
+- `GivenDeliveries`: remembers deliveries given but not yet confirmed, so a reward is never given twice, even when a confirm fails. `inMemory()` by default, or `file(Path)` to survive restarts.
+- `deliveries().claimFor(players)`: one claim for everyone online.
+- `EdoviaClient.Builder.callbackExecutor(Executor)`: async results, delivery handlers and online-player lists run on your game thread. Blocking calls ignore it, so they never wait on themselves.
+- `votes()`: `player(name)` returns `VoteStatus` (totals, each site's link with the name filled in, and when they can vote again) and `top(Period, limit)` returns `TopVoter`s. Needs the `votes:read` ability.
+- `purchases()`: `player(name)` returns `PlayerPurchases` (spent per currency, `totalSpent()`, latest orders) and `topDonors(Period, limit)` returns `TopDonor`s. Needs the `purchases:read` ability. New `Money` and `Period` types.
+- `Delivery.ref()` (the order ID for a store purchase, the vote ID for a vote reward), `isPurchase()` and `isVoteReward()`.
+- Retries are logged at debug level through `System.Logger` (`com.edovia.core`), without the key.
+
+### Changed
+- Every claim sends an `Idempotency-Key` that stays the same across its retries, so a claim retried after a lost response returns the same deliveries instead of leaving them held for 10 minutes.
+- The default base URL is now `https://edovia.app`, Edovia's real domain. Before, it pointed at `edovia.com`, which isn't Edovia's, so clients without `baseUrl(...)` should update.
+- `Delivery` has a new `ref` component, so code that calls its constructor needs the extra argument.
+- CI also builds on Java 25.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
@@ -62,7 +82,8 @@ First release. Works with Edovia API v1 (Edovia 0.3).
 - Releases: the jar, sources jar and javadoc jar on GitHub Releases, and JitPack for Gradle and Maven.
 - MIT license.
 
-[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mhmdkhmaisy/edovia-java-core/compare/v0.2.0...v0.3.0

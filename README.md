@@ -2,11 +2,11 @@
 
 The Java client library for the [Edovia](https://github.com/mhmdkhmaisy/edovia-app) API.
 
-Add it to your game server (an RSPS, a Minecraft plugin, or any Java server) to connect it to Edovia. Version 0.1 reports your server's status and player count, and reads server info. Store deliveries, votes and players come in later versions, as the Edovia API grows.
+Add it to your game server (an RSPS, a Minecraft plugin, or any Java server) to connect it to Edovia. It reports your server's status and players, hands out rewards (store purchases, vote rewards and rewards your team sends), reads votes and donations for `::vote` commands and donator ranks, and has everything a launcher needs.
 
 - **Java 17 or newer.**
 - **No dependencies.** It's one small jar, so it never clashes with the libraries your server already uses.
-- **Never blocks your game loop.** Heartbeats run on a background thread, and every call has an async version.
+- **Never blocks your game loop.** Heartbeats and rewards run on background threads, every call has an async version, and results can arrive straight on your game thread.
 - **Retries for you.** Network errors, timeouts, server errors and short rate limits are retried with backoff.
 
 ## Install
@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.5.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.6.0")
 }
 ```
 
@@ -51,7 +51,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.5.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.6.0'
 }
 ```
 
@@ -68,7 +68,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.5.0</version>
+    <version>v0.6.0</version>
 </dependency>
 ```
 
@@ -147,22 +147,99 @@ edovia.players().syncAsync(world.getPlayers().stream()
 
 ### Hand out rewards
 
-Needs the "Collect and confirm rewards to hand out in game" ability. Rewards sent from the dashboard and vote rewards wait in Edovia until your server claims them. Claim, give, then confirm:
+Needs the "Collect and confirm rewards to hand out in game" ability. Store purchases, vote rewards and rewards sent from the dashboard wait in Edovia until your server gives them. A delivery poller does it all for you: every 30 seconds it claims what's waiting for the players online, hands each delivery to your code, and confirms it.
 
 ```java
-edovia.deliveries().claimAsync(player.getId(), player.getName()).thenAccept(deliveries ->
-    World.submit(() -> {                     // back on the game thread, however your base does that
-        for (Delivery delivery : deliveries) {
+EdoviaClient edovia = EdoviaClient.builder()
+        .serverKey(System.getenv("EDOVIA_SERVER_KEY"))
+        .callbackExecutor(task -> World.submit(task))   // your handler runs on the game thread
+        .build();
+
+DeliveryPoller poller = edovia.deliveries().poller()
+        .onlinePlayers(() -> World.getPlayers().stream()
+                .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
+                .toList())
+        .handler(delivery -> {
+            Player player = World.findPlayer(delivery.playerName());
+            if (player == null) {
+                return DeliveryOutcome.retryLater("Logged out");
+            }
+            if (player.getInventory().freeSlots() < delivery.items().size()) {
+                player.sendMessage("Make room in your inventory for: " + delivery.label());
+                return DeliveryOutcome.retryLater("Inventory full");
+            }
             delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
-            edovia.deliveries().confirmAsync(delivery.id());
-        }
-    }));
+            return DeliveryOutcome.delivered();
+        })
+        .remember(GivenDeliveries.file(Path.of("data", "edovia-given.txt")))
+        .start();
+
+// When a player types ::claim, check now instead of waiting:
+poller.pollNow();
+```
+
+Return `retryLater` to put a delivery back in the queue, or `failed` to show it as failed to your team. If your handler throws, the delivery is marked failed, so it's never given twice by accident. Use `.anyPlayer()` instead of `.onlinePlayers(...)` if your game can deliver to offline players, for example through a mailbox.
+
+**Nothing is given twice.** The poller remembers each delivery it gave until Edovia confirms it. If a confirm doesn't get through, the delivery comes back after 10 minutes, and the poller only confirms it. `GivenDeliveries.file(...)` keeps that memory across restarts, which also covers a crash between giving and confirming.
+
+To do it yourself, claim, give, then confirm:
+
+```java
+edovia.deliveries().claimAsync(player.getId(), player.getName()).thenAccept(deliveries -> {
+    for (Delivery delivery : deliveries) {
+        delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
+        edovia.deliveries().confirmAsync(delivery.id());
+    }
+});
+
+// Everyone online in one call:
+edovia.deliveries().claimForAsync(onlinePlayers);
 
 // If it can't be given now, put it back in the queue (or pass false to mark it failed for your team):
 edovia.deliveries().failAsync(delivery.id(), "Inventory full", true);
 ```
 
-A claim lasts 10 minutes. Anything not confirmed by then goes back to the queue, so a crash never loses a reward. Confirming is safe to repeat. To be sure a reward is never given twice, even if a confirm didn't get through, store `delivery.id()` with the player and skip IDs you've seen.
+A claim lasts 10 minutes. Anything not confirmed by then goes back to the queue, so a crash never loses a reward. Confirming is safe to repeat. Every claim carries an idempotency key, so a claim that's retried after a lost response gets the same deliveries back instead of leaving them stuck for 10 minutes. `delivery.isPurchase()`, `delivery.isVoteReward()` and `delivery.ref()` (the order ID for a purchase) tell you where it came from.
+
+### Votes
+
+Needs the "Read players' votes and the top voters" ability. Toplists report only the player's name, so votes are matched by name.
+
+```java
+// ::vote
+edovia.votes().playerAsync(player.getName()).thenAccept(status -> {
+    if (!status.canVote()) {
+        player.sendMessage("You've voted everywhere, thanks! Votes this month: " + status.thisMonth());
+        return;
+    }
+    status.availableSites().forEach(site -> player.openUrl(site.voteUrl()));   // links have the name filled in
+});
+
+// Top voters this month, for a board or a monthly prize:
+List<TopVoter> top = edovia.votes().top(Period.MONTH, 10);
+```
+
+Vote rewards themselves arrive as deliveries, as above.
+
+### Donations
+
+Needs the "Read players' store purchases and the top donors" ability. Only money kept counts: paid orders minus refunds.
+
+```java
+PlayerPurchases purchases = edovia.purchases().player(player.getName());
+long cents = purchases.totalSpent().amount();          // in the store's currency
+if (cents >= 100_00) player.setRank(Rank.SUPER_DONATOR);
+else if (cents >= 10_00) player.setRank(Rank.DONATOR);
+
+// Announce a purchase as it's given:
+if (delivery.isPurchase()) {
+    World.broadcast(delivery.playerName() + " just supported the server!");
+}
+
+List<TopDonor> donors = edovia.purchases().topDonors(Period.ALL, 10);
+```
+
+Amounts are whole numbers in the currency's smallest unit (cents). `Money.formatted()` is ready to show, such as `$24.99`, and `Money.toDecimal()` gives `24.99`.
 
 ### Build a launcher
 
@@ -193,7 +270,7 @@ Failed calls throw an unchecked `EdoviaException`:
 |---|---|
 | `EdoviaAuthException` | The key is wrong, revoked or expired, or lacks the ability the call needs. |
 | `EdoviaRateLimitException` | Too many requests, and waiting it out wasn't possible. Has `retryAfter()`. |
-| `EdoviaApiException` | Any other API error. Has `statusCode()`, `errorCode()` and, for invalid data, `details()`. |
+| `EdoviaApiException` | Any other API error. Has `statusCode()`, `errorCode()` and, for invalid data, `details()`. A `NOT_FOUND` on votes or purchases means your Edovia is older than 0.34. |
 | `EdoviaManifestException` | A launcher manifest or download failed a check. Install nothing. |
 | `EdoviaException` | Edovia couldn't be reached, even after retries. |
 
@@ -206,9 +283,16 @@ EdoviaClient edovia = EdoviaClient.builder()
         .serverKey(System.getenv("EDOVIA_SERVER_KEY"))
         .timeout(Duration.ofSeconds(5))   // per attempt, default 10s
         .maxRetries(3)                    // default 2
+        .callbackExecutor(task -> World.submit(task))   // async results and delivery handlers on your game thread
         .baseUrl("http://edovia.localhost:8000") // only for local development
         .build();
 ```
+
+Without `callbackExecutor`, async results arrive on an HTTP thread. Blocking calls ignore it, so they're safe from any thread.
+
+### Logging
+
+The library logs through Java's built-in `System.Logger`, under the name `com.edovia.core`. Failed heartbeats and deliveries are warnings (unless you set your own `onError`), and retries are debug messages. It never logs your API key. SLF4J and Log4j can pick these up with their `System.Logger` bridges.
 
 ## Javadoc
 

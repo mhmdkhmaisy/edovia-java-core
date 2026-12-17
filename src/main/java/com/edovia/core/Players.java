@@ -165,21 +165,21 @@ public final class Players {
         for (OnlinePlayer player : online) {
             players.add(body(Objects.requireNonNull(player, "player").id(), player.name()));
         }
-        return client.transport().request("PUT", "/players/online", Map.of("players", players), true)
+        return client.callback(client.transport().request("PUT", "/players/online", Map.of("players", players), true)
                 .thenApply(data -> {
                     Map<?, ?> map = EdoviaClient.asMap(data);
                     return new SyncResult(
                             EdoviaClient.intOr(map, "online", 0),
                             EdoviaClient.intOr(map, "logged_in", 0),
                             EdoviaClient.intOr(map, "logged_out", 0));
-                });
+                }));
     }
 
     private CompletableFuture<Player> send(String path, String id, String name) {
         checkPlayer(id, name);
         client.requireKey();
-        return client.transport().request("POST", path, body(id, name), true)
-                .thenApply(data -> toPlayer(EdoviaClient.asMap(data)));
+        return client.callback(client.transport().request("POST", path, body(id, name), true)
+                .thenApply(data -> toPlayer(EdoviaClient.asMap(data))));
     }
 
     static Map<String, Object> body(String id, String name) {
