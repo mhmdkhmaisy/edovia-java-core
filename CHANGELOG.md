@@ -4,6 +4,17 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+Works with Edovia API v1 (Edovia 0.41). The new calls need Edovia 0.41; everything else still works with older versions.
+
+### Added
+- `store()`: `catalog()` returns the `StoreCatalog` (open, currency, notice, categories, products) to show the store in game. Each `StoreProduct` has its price, the running `Sale` with its price and end, its items, and a `url` that opens the website store on that product. `catalog(maxAge)` reuses the last catalog while it is fresh and shares one request between callers. Any key of the server works.
+- `ServerStatus.pending()`: the heartbeat reply's `PendingDeliveries` (total, players, and counts per source with `votes()`, `purchases()` and `manual()`).
+
+### Changed
+- `ServerStatus` has a new `pendingDeliveries` component. The old six-argument constructor still works.
+
 ## [0.6.0] - 2026-12-17
 
 Works with Edovia API v1 (Edovia 0.34). The new calls need Edovia 0.34; everything else still works with older versions.

@@ -4,7 +4,7 @@
 
 The Java client library for the [Edovia](https://github.com/mhmdkhmaisy/edovia-app) API.
 
-Add it to your game server (an RSPS, a Minecraft plugin, or any Java server) to connect it to Edovia. It reports your server's status and players, hands out rewards (store purchases, vote rewards and rewards your team sends), reads votes and donations for `::vote` commands and donator ranks, and has everything a launcher needs.
+Add it to your game server (an RSPS, a Minecraft plugin, or any Java server) to connect it to Edovia. It reports your server's status and players, hands out rewards (store purchases, vote rewards and rewards your team sends), reads votes and donations for `::vote` commands and donator ranks, lists the store in game, and has everything a launcher needs.
 
 - **Java 17 or newer.**
 - **No dependencies.** It's one small jar, so it never clashes with the libraries your server already uses.
@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.6.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.7.0")
 }
 ```
 
@@ -53,7 +53,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.6.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.7.0'
 }
 ```
 
@@ -70,7 +70,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.6.0</version>
+    <version>v0.7.0</version>
 </dependency>
 ```
 
@@ -111,6 +111,20 @@ HeartbeatTask task = edovia.heartbeats()
         .start();
 
 task.stop();
+```
+
+Each heartbeat reply says how many rewards are waiting to be claimed (Edovia 0.41 or newer):
+
+```java
+edovia.heartbeats()
+        .onlinePlayers(() -> World.getPlayers().size())
+        .onSuccess(status -> status.pending().ifPresent(pending -> {
+            if (pending.total() > 0) {
+                staff.notify(pending.total() + " rewards for " + pending.players() + " players are waiting"
+                        + " (" + pending.votes() + " votes, " + pending.purchases() + " purchases)");
+            }
+        }))
+        .start();
 ```
 
 ### Send a heartbeat yourself
@@ -242,6 +256,31 @@ List<TopDonor> donors = edovia.purchases().topDonors(Period.ALL, 10);
 ```
 
 Amounts are whole numbers in the currency's smallest unit (cents). `Money.formatted()` is ready to show, such as `$24.99`, and `Money.toDecimal()` gives `24.99`.
+
+### Store
+
+Any key of the server works, because the catalog is what the website store shows anyway. Needs Edovia 0.41 or newer. Players still buy on the website, without an Edovia account: each product's link opens the website store on that product, and what they buy arrives as a delivery.
+
+```java
+// ::store. catalogAsync(maxAge) reads the catalog at most once a minute, however many players type it.
+edovia.store().catalogAsync(Duration.ofMinutes(1)).thenAccept(store -> {
+    if (!store.open()) {
+        player.sendMessage("The store is closed right now.");
+        return;
+    }
+    for (StoreProduct product : store.products()) {
+        player.sendMessage(product.name() + ": " + product.currentPrice()
+                + (product.onSale() ? " (" + product.sale().label() + ", was " + product.price() + ")" : ""));
+    }
+});
+
+// ::buy bond opens the website store on that product.
+edovia.store().catalogAsync(Duration.ofMinutes(1)).thenAccept(store -> store.product("bond")
+        .flatMap(StoreProduct::link)
+        .ifPresent(player::openUrl));
+```
+
+`StoreCatalog` also has `categories()`, `productsIn(category)`, `featured()`, `onSale()` and `notice()`. A `StoreProduct` has its `items()`, `maxQuantity()`, `imageUrl()` and `plainDescription()` (the description without Markdown).
 
 ### Build a launcher
 
