@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -79,6 +80,7 @@ public final class EdoviaClient implements AutoCloseable {
     private final Deliveries deliveries = new Deliveries(this);
     private final Votes votes = new Votes(this);
     private final Purchases purchases = new Purchases(this);
+    private final Store store = new Store(this);
     private final Launcher launcher = new Launcher(this);
 
     private EdoviaClient(Transport transport, Executor callbackExecutor) {
@@ -307,6 +309,16 @@ public final class EdoviaClient implements AutoCloseable {
     }
 
     /**
+     * Reads the store catalog, with sale prices and links to each item on the website store, to
+     * show the store in game. Any key of the server works.
+     *
+     * @return the store client
+     */
+    public Store store() {
+        return store;
+    }
+
+    /**
      * The calls a launcher makes: server info, look, clients and signed manifests. They need no key.
      *
      * @return the launcher client
@@ -479,7 +491,24 @@ public final class EdoviaClient implements AutoCloseable {
                 maxPlayers,
                 string(data, "version"),
                 Boolean.TRUE.equals(data.get("maintenance")),
-                instant(data, "last_heartbeat_at"));
+                instant(data, "last_heartbeat_at"),
+                toPending(data.get("pending_deliveries")));
+    }
+
+    static PendingDeliveries toPending(Object value) {
+        if (!(value instanceof Map)) {
+            return null;
+        }
+        Map<?, ?> data = (Map<?, ?>) value;
+        Map<String, Integer> bySource = new LinkedHashMap<>();
+        if (data.get("by_source") instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) data.get("by_source")).entrySet()) {
+                if (entry.getValue() instanceof Number) {
+                    bySource.put(String.valueOf(entry.getKey()), ((Number) entry.getValue()).intValue());
+                }
+            }
+        }
+        return new PendingDeliveries(intOr(data, "total", 0), intOr(data, "players", 0), bySource);
     }
 
     static String string(Map<?, ?> data, String key) {
