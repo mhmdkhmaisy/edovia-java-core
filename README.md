@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/edovia-icon.png" width="96" height="96" alt="Edovia"></p>
+
 # edovia-java-core
 
 The Java client library for the [Edovia](https://github.com/mhmdkhmaisy/edovia-app) API.
