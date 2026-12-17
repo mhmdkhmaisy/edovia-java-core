@@ -16,6 +16,7 @@ import java.util.Properties;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.function.IntSupplier;
 import java.util.regex.Pattern;
 
@@ -46,6 +47,11 @@ import java.util.regex.Pattern;
  * {@link CompletableFuture}, such as {@link #heartbeatAsync(int)}. Use the async form, or
  * {@link #startHeartbeats(IntSupplier)}, from a game thread so it never waits on the network.
  *
+ * <p>Async results arrive on an HTTP thread. To have them arrive on your game thread instead, set
+ * {@link Builder#callbackExecutor(Executor)} to however your base runs code there, for example
+ * {@code .callbackExecutor(World::submit)}. Blocking calls never use it, so they are safe to make
+ * from any thread.
+ *
  * <h2>Errors and retries</h2>
  *
  * Network errors, timeouts, HTTP 5xx and short rate limits are retried with backoff (2 retries by
@@ -57,7 +63,7 @@ import java.util.regex.Pattern;
 public final class EdoviaClient implements AutoCloseable {
 
     /** The Edovia site the client talks to unless {@link Builder#baseUrl(String)} says otherwise. */
-    public static final String DEFAULT_BASE_URL = "https://edovia.com";
+    public static final String DEFAULT_BASE_URL = "https://edovia.app";
 
     /** Every server API key starts with this. */
     public static final String KEY_PREFIX = "edv_";
@@ -66,13 +72,18 @@ public final class EdoviaClient implements AutoCloseable {
     private static final String VERSION = loadVersion();
 
     private final Transport transport;
+    private final Executor callbackExecutor;
     private final List<HeartbeatTask> tasks = new CopyOnWriteArrayList<>();
+    private final List<DeliveryPoller> pollers = new CopyOnWriteArrayList<>();
     private final Players players = new Players(this);
     private final Deliveries deliveries = new Deliveries(this);
+    private final Votes votes = new Votes(this);
+    private final Purchases purchases = new Purchases(this);
     private final Launcher launcher = new Launcher(this);
 
-    private EdoviaClient(Transport transport) {
+    private EdoviaClient(Transport transport, Executor callbackExecutor) {
         this.transport = transport;
+        this.callbackExecutor = callbackExecutor;
     }
 
     /**
@@ -170,8 +181,8 @@ public final class EdoviaClient implements AutoCloseable {
     public CompletableFuture<ServerStatus> heartbeatAsync(Heartbeat heartbeat) {
         Objects.requireNonNull(heartbeat, "heartbeat");
         requireKey();
-        return transport.request("POST", "/server/heartbeat", heartbeat.toJson(), true)
-                .thenApply(data -> toStatus(asMap(data)));
+        return callback(transport.request("POST", "/server/heartbeat", heartbeat.toJson(), true)
+                .thenApply(data -> toStatus(asMap(data))));
     }
 
     /**
@@ -224,8 +235,8 @@ public final class EdoviaClient implements AutoCloseable {
      */
     public CompletableFuture<Server> serverAsync() {
         requireKey();
-        return transport.request("GET", "/server", null, true)
-                .thenApply(data -> toServer(asMap(data)));
+        return callback(transport.request("GET", "/server", null, true)
+                .thenApply(data -> toServer(asMap(data))));
     }
 
     /**
@@ -252,8 +263,8 @@ public final class EdoviaClient implements AutoCloseable {
         if (publicId == null || !PUBLIC_ID.matcher(publicId).matches()) {
             throw new IllegalArgumentException("A public server ID is a 26-character ULID");
         }
-        return transport.request("GET", "/servers/" + publicId.toLowerCase(), null, false)
-                .thenApply(data -> toServer(asMap(data)));
+        return callback(transport.request("GET", "/servers/" + publicId.toLowerCase(), null, false)
+                .thenApply(data -> toServer(asMap(data))));
     }
 
     // ---------------------------------------------------------------- Players and deliveries
@@ -277,6 +288,25 @@ public final class EdoviaClient implements AutoCloseable {
     }
 
     /**
+     * Reads where players can vote and the top voters. Needs the {@code votes:read} ability.
+     *
+     * @return the votes client
+     */
+    public Votes votes() {
+        return votes;
+    }
+
+    /**
+     * Reads what players spent in the store and the top donors. Needs the {@code purchases:read}
+     * ability.
+     *
+     * @return the purchases client
+     */
+    public Purchases purchases() {
+        return purchases;
+    }
+
+    /**
      * The calls a launcher makes: server info, look, clients and signed manifests. They need no key.
      *
      * @return the launcher client
@@ -297,7 +327,8 @@ public final class EdoviaClient implements AutoCloseable {
     }
 
     /**
-     * Stops every heartbeat task this client started. The client can still make calls afterwards.
+     * Stops every heartbeat task and delivery poller this client started. The client can still make
+     * calls afterwards.
      */
     @Override
     public void close() {
@@ -305,6 +336,10 @@ public final class EdoviaClient implements AutoCloseable {
             task.stop();
         }
         tasks.clear();
+        for (DeliveryPoller poller : pollers) {
+            poller.stop();
+        }
+        pollers.clear();
     }
 
     @Override
@@ -327,11 +362,71 @@ public final class EdoviaClient implements AutoCloseable {
         tasks.remove(task);
     }
 
+    void remember(DeliveryPoller poller) {
+        pollers.add(poller);
+    }
+
+    void forget(DeliveryPoller poller) {
+        pollers.remove(poller);
+    }
+
+    Executor callbackExecutor() {
+        return callbackExecutor;
+    }
+
+    /**
+     * Makes an async result complete on the {@link Builder#callbackExecutor(Executor) callback
+     * executor}, when one is set. {@link #await(CompletableFuture)} waits on the original instead,
+     * so a blocking call on the game thread can't wait on itself.
+     */
+    <T> CompletableFuture<T> callback(CompletableFuture<T> source) {
+        if (callbackExecutor == null || source instanceof CallbackFuture) {
+            return source;
+        }
+        CallbackFuture<T> result = new CallbackFuture<>(source);
+        source.whenComplete((value, error) -> {
+            try {
+                callbackExecutor.execute(() -> {
+                    if (error != null) {
+                        result.completeExceptionally(error);
+                    } else {
+                        result.complete(value);
+                    }
+                });
+            } catch (RuntimeException rejected) {
+                // The game's executor refused (for example, it's shutting down): complete here instead.
+                if (error != null) {
+                    result.completeExceptionally(error);
+                } else {
+                    result.complete(value);
+                }
+            }
+        });
+        return result;
+    }
+
+    /** A future that completes on the callback executor, remembering the one it follows. */
+    private static final class CallbackFuture<T> extends CompletableFuture<T> {
+        private final CompletableFuture<T> source;
+
+        CallbackFuture(CompletableFuture<T> source) {
+            this.source = source;
+        }
+
+        @Override
+        public <U> CompletableFuture<U> newIncompleteFuture() {
+            return new CompletableFuture<>();
+        }
+    }
+
     Transport transport() {
         return transport;
     }
 
     static <T> T await(CompletableFuture<T> future) {
+        if (future instanceof CallbackFuture) {
+            future = ((CallbackFuture<T>) future).source;
+        }
         try {
             return future.get();
         } catch (InterruptedException e) {
@@ -439,6 +534,7 @@ public final class EdoviaClient implements AutoCloseable {
         private Duration retryBackoff = Duration.ofMillis(500);
         private Duration maxRetryAfter = Duration.ofSeconds(30);
         private HttpClient httpClient;
+        private Executor callbackExecutor;
 
         private Builder() {
         }
@@ -521,6 +617,28 @@ public final class EdoviaClient implements AutoCloseable {
             return this;
         }
 
+        /**
+         * Runs async results on your own executor, usually your game thread, so code in
+         * {@code thenAccept} can touch the game world directly. Delivery pollers hand out
+         * deliveries on it too. By default results arrive on an HTTP thread.
+         *
+         * <pre>{@code
+         * EdoviaClient edovia = EdoviaClient.builder()
+         *         .serverKey(System.getenv("EDOVIA_SERVER_KEY"))
+         *         .callbackExecutor(task -> World.submit(task))
+         *         .build();
+         * }</pre>
+         *
+         * <p>Blocking calls ignore it, so they never wait on the thread they run on.
+         *
+         * @param callbackExecutor runs each result; must not block for long
+         * @return this builder
+         */
+        public Builder callbackExecutor(Executor callbackExecutor) {
+            this.callbackExecutor = Objects.requireNonNull(callbackExecutor, "callbackExecutor");
+            return this;
+        }
+
         Builder retryBackoff(Duration retryBackoff) {
             this.retryBackoff = retryBackoff;
             return this;
@@ -548,7 +666,7 @@ public final class EdoviaClient implements AutoCloseable {
             }
             String userAgent = "edovia-java-core/" + VERSION + " (Java " + Runtime.version().feature() + ")";
             return new EdoviaClient(new Transport(http, root, serverKey, timeout, maxRetries,
-                    retryBackoff, maxRetryAfter, userAgent));
+                    retryBackoff, maxRetryAfter, userAgent), callbackExecutor);
         }
     }
 }

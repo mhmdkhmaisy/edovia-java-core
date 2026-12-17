@@ -6,11 +6,11 @@
 
     <groupId>com.edovia</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
     <packaging>jar</packaging>
 
     <name>Edovia Java Core</name>
-    <description>Java client library for the Edovia API: server status, player counts and more.</description>
+    <description>Java client library for the Edovia API: server status, players, rewards, votes, donations and launchers.</description>
     <url>https://github.com/mhmdkhmaisy/edovia-java-core</url>
 
     <licenses>

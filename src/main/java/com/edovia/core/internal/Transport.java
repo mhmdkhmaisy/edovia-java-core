@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 public final class Transport {
 
     private static final Duration MAX_BACKOFF = Duration.ofSeconds(8);
+    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
 
     private final HttpClient http;
     private final String baseUrl;
@@ -81,6 +82,22 @@ public final class Transport {
      * @return the parsed {@code data} member
      */
     public CompletableFuture<Object> request(String method, String path, Object body, boolean authenticated) {
+        return request(method, path, body, authenticated, Map.of());
+    }
+
+    /**
+     * Sends a request with extra headers and returns the response's {@code data} member. Retries
+     * send the same headers, so an {@code Idempotency-Key} stays the same across them.
+     *
+     * @param method the HTTP method
+     * @param path the path below the API root, starting with {@code /}
+     * @param body a JSON-writable body, or {@code null}
+     * @param authenticated whether to send the API key
+     * @param headers extra headers
+     * @return the parsed {@code data} member
+     */
+    public CompletableFuture<Object> request(String method, String path, Object body, boolean authenticated,
+                                             Map<String, String> headers) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .timeout(timeout)
                 .header("Accept", "application/json")
@@ -88,6 +105,7 @@ public final class Transport {
         if (authenticated) {
             builder.header("Authorization", "Bearer " + apiKey);
         }
+        headers.forEach(builder::header);
         if (body != null) {
             builder.header("Content-Type", "application/json")
                     .method(method, HttpRequest.BodyPublishers.ofString(Json.write(body)));
@@ -103,7 +121,7 @@ public final class Transport {
                     if (error != null) {
                         Throwable cause = unwrap(error);
                         if (attempt < maxRetries && cause instanceof IOException) {
-                            return retry(request, attempt, backoffFor(attempt));
+                            return retry(request, attempt, backoffFor(attempt), describe(cause));
                         }
                         return CompletableFuture.failedFuture(new EdoviaException(
                                 "Couldn't reach Edovia at " + request.uri().getHost() + ": " + describe(cause), cause));
@@ -117,10 +135,10 @@ public final class Transport {
                         if (apiError instanceof EdoviaRateLimitException) {
                             Duration wait = ((EdoviaRateLimitException) apiError).retryAfter();
                             if (wait.compareTo(maxRetryAfter) <= 0) {
-                                return retry(request, attempt, wait.isZero() ? backoffFor(attempt) : wait);
+                                return retry(request, attempt, wait.isZero() ? backoffFor(attempt) : wait, "rate limited");
                             }
                         } else if (status == 500 || status == 502 || status == 503 || status == 504) {
-                            return retry(request, attempt, backoffFor(attempt));
+                            return retry(request, attempt, backoffFor(attempt), "HTTP " + status);
                         }
                     }
                     return CompletableFuture.<Object>failedFuture(apiError);
@@ -128,7 +146,10 @@ public final class Transport {
                 .thenCompose(future -> future);
     }
 
-    private CompletableFuture<Object> retry(HttpRequest request, int attempt, Duration delay) {
+    private CompletableFuture<Object> retry(HttpRequest request, int attempt, Duration delay, String reason) {
+        // Never log headers: they hold the key.
+        LOGGER.log(System.Logger.Level.DEBUG, () -> "Edovia " + request.method() + " " + request.uri().getPath()
+                + " failed (" + reason + "), retry " + (attempt + 1) + " of " + maxRetries + " in " + delay.toMillis() + " ms");
         return CompletableFuture.supplyAsync(() -> null,
                         CompletableFuture.delayedExecutor(delay.toMillis(), TimeUnit.MILLISECONDS))
                 .thenCompose(ignored -> attempt(request, attempt + 1));

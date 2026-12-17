@@ -18,7 +18,7 @@ final class FakeEdovia implements AutoCloseable {
 
     static final String KEY = "edv_test0000000000000000000000000000000000";
 
-    record Recorded(String method, String path, Map<String, List<String>> headers, String body) {
+    record Recorded(String method, String path, Map<String, List<String>> headers, String body, String query) {
         String header(String name) {
             for (Map.Entry<String, List<String>> e : headers.entrySet()) {
                 if (e.getKey().equalsIgnoreCase(name)) {
@@ -42,7 +42,7 @@ final class FakeEdovia implements AutoCloseable {
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             requests.add(new Recorded(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
-                    exchange.getRequestHeaders(), body));
+                    exchange.getRequestHeaders(), body, exchange.getRequestURI().getRawQuery()));
             Reply reply;
             synchronized (replies) {
                 reply = replies.isEmpty() ? fallback : replies.poll();

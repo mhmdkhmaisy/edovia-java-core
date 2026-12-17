@@ -1,16 +1,19 @@
 package com.edovia.core;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 /**
  * Hands out rewards waiting in Edovia: rewards your team sends from the dashboard, vote rewards
- * and, later, store purchases. Get it from {@link EdoviaClient#deliveries()}. Every call needs the
+ * and store purchases. Get it from {@link EdoviaClient#deliveries()}. Every call needs the
  * {@code deliveries:write} ability.
  *
  * <p>The flow is claim, give, confirm:
@@ -31,11 +34,21 @@ import java.util.regex.Pattern;
  * queue, so a crash never loses a reward. If a delivery could come back after you gave it (your
  * confirm didn't get through), store its {@link Delivery#id() ID} with the player and skip it the
  * second time. Confirming is always safe to repeat.
+ *
+ * <p>The simplest way to do all of this is a {@link #poller() DeliveryPoller}, which claims for
+ * everyone online on a timer, hands each delivery to your code and remembers what was given.
+ *
+ * <p>Each claim sends a fresh {@code Idempotency-Key}, so when a claim is retried after a lost
+ * response, Edovia returns the deliveries the first attempt claimed instead of holding them for
+ * 10 minutes.
  */
 public final class Deliveries {
 
-    /** The most deliveries one {@link #claimAny(int)} returns. */
+    /** The most deliveries one claim returns. */
     public static final int MAX_CLAIM = 100;
+
+    /** The most players one {@link #claimFor(Collection)} takes. */
+    public static final int MAX_PLAYERS = 1000;
 
     private static final Pattern DELIVERY_ID = Pattern.compile("[0-9A-Za-z]{26}");
 
@@ -81,8 +94,7 @@ public final class Deliveries {
     public CompletableFuture<List<Delivery>> claimAsync(String id, String name) {
         Players.checkPlayer(id, name);
         client.requireKey();
-        return client.transport().request("POST", "/deliveries/claim", Map.of("player", Players.body(id, name)), true)
-                .thenApply(Deliveries::toList);
+        return client.callback(claimRequest("/deliveries/claim", Map.of("player", Players.body(id, name))));
     }
 
     /**
@@ -121,8 +133,62 @@ public final class Deliveries {
             throw new IllegalArgumentException("limit must be between 1 and " + MAX_CLAIM);
         }
         client.requireKey();
-        return client.transport().request("POST", "/deliveries/claim?limit=" + limit, null, true)
-                .thenApply(Deliveries::toList);
+        return client.callback(claimRequest("/deliveries/claim?limit=" + limit, null));
+    }
+
+    /**
+     * Claims everything waiting for any of these players in one call: pass everyone online. This
+     * is what a {@link #poller() DeliveryPoller} does every interval.
+     *
+     * <p>Needs Edovia 0.34 or newer. Older versions ignore the list and claim for anyone.
+     *
+     * @param players the players, at most {@value #MAX_PLAYERS}; an empty list claims nothing
+     * @return the claimed deliveries, oldest first, at most {@value #MAX_CLAIM}
+     * @throws EdoviaException if the call failed
+     * @throws IllegalArgumentException if the list is too long or a player breaks the API's limits
+     */
+    public List<Delivery> claimFor(Collection<OnlinePlayer> players) {
+        return EdoviaClient.await(claimForAsync(players));
+    }
+
+    /**
+     * Async form of {@link #claimFor(Collection)}.
+     *
+     * @param players the players, at most {@value #MAX_PLAYERS}
+     * @return a future with the claimed deliveries
+     * @throws IllegalArgumentException if the list is too long or a player breaks the API's limits
+     */
+    public CompletableFuture<List<Delivery>> claimForAsync(Collection<OnlinePlayer> players) {
+        Objects.requireNonNull(players, "players");
+        if (players.size() > MAX_PLAYERS) {
+            throw new IllegalArgumentException("claimFor takes at most " + MAX_PLAYERS + " players");
+        }
+        client.requireKey();
+        if (players.isEmpty()) {
+            return client.callback(CompletableFuture.completedFuture(List.of()));
+        }
+        List<Object> body = new ArrayList<>(players.size());
+        for (OnlinePlayer player : players) {
+            Objects.requireNonNull(player, "player");
+            body.add(Players.body(player.id(), player.name()));
+        }
+        return client.callback(claimRequest("/deliveries/claim", Map.of("players", body)));
+    }
+
+    /**
+     * Starts setting up a {@link DeliveryPoller}, which claims rewards on a background thread and
+     * hands each one to your code.
+     *
+     * @return a new poller builder
+     */
+    public DeliveryPoller.Builder poller() {
+        return new DeliveryPoller.Builder(client);
+    }
+
+    private CompletableFuture<List<Delivery>> claimRequest(String path, Object body) {
+        // One key per claim, the same on its retries: a retried claim gets the same deliveries back.
+        Map<String, String> headers = Map.of("Idempotency-Key", "claim-" + UUID.randomUUID());
+        return client.transport().request("POST", path, body, true, headers).thenApply(Deliveries::toList);
     }
 
     /**
@@ -148,8 +214,8 @@ public final class Deliveries {
     public CompletableFuture<Delivery> confirmAsync(String deliveryId) {
         String path = "/deliveries/" + checkId(deliveryId) + "/confirm";
         client.requireKey();
-        return client.transport().request("POST", path, null, true)
-                .thenApply(data -> toDelivery(EdoviaClient.asMap(data)));
+        return client.callback(client.transport().request("POST", path, null, true)
+                .thenApply(data -> toDelivery(EdoviaClient.asMap(data))));
     }
 
     /**
@@ -186,8 +252,8 @@ public final class Deliveries {
             body.put("reason", reason);
         }
         body.put("retry", retry);
-        return client.transport().request("POST", path, body, true)
-                .thenApply(data -> toDelivery(EdoviaClient.asMap(data)));
+        return client.callback(client.transport().request("POST", path, body, true)
+                .thenApply(data -> toDelivery(EdoviaClient.asMap(data))));
     }
 
     private static String checkId(String deliveryId) {
@@ -226,6 +292,7 @@ public final class Deliveries {
                 EdoviaClient.string(data, "label"),
                 items,
                 EdoviaClient.string(data, "source"),
+                EdoviaClient.string(data, "ref"),
                 EdoviaClient.string(data, "status"),
                 EdoviaClient.intOr(data, "attempts", 0),
                 EdoviaClient.instant(data, "claimed_until"),

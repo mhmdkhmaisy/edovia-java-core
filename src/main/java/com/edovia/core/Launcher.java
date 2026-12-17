@@ -60,8 +60,8 @@ public final class Launcher {
      */
     public CompletableFuture<LauncherInfo> infoAsync(String serverId) {
         String id = checkId(serverId, "server");
-        return client.transport().request("GET", "/servers/" + id + "/launcher", null, false)
-                .thenApply(data -> toInfo(EdoviaClient.asMap(data)));
+        return client.callback(client.transport().request("GET", "/servers/" + id + "/launcher", null, false)
+                .thenApply(data -> toInfo(EdoviaClient.asMap(data))));
     }
 
     /**
@@ -93,8 +93,8 @@ public final class Launcher {
         String server = checkId(serverId, "server");
         String gameClient = checkId(clientId, "client");
         Objects.requireNonNull(trustedKey, "trustedKey");
-        return client.transport().request("GET", "/servers/" + server + "/clients/" + gameClient + "/manifest", null, false)
-                .thenApply(data -> verify(EdoviaClient.asMap(data), trustedKey, server, gameClient));
+        return client.callback(client.transport().request("GET", "/servers/" + server + "/clients/" + gameClient + "/manifest", null, false)
+                .thenApply(data -> verify(EdoviaClient.asMap(data), trustedKey, server, gameClient)));
     }
 
     static ClientManifest verify(Map<?, ?> envelope, TrustedKey key, String serverId, String clientId) {
