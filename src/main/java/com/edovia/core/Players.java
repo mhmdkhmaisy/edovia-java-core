@@ -1,7 +1,10 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
+
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +24,7 @@ import java.util.regex.Pattern;
  * // After a restart, or now and then, send everyone online so Edovia catches up:
  * edovia.players().syncAsync(world.getPlayers().stream()
  *         .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
- *         .toList());
+ *         .collect(Collectors.toList()));
  * }</pre>
  *
  * <p>Pass your game's permanent player ID when it has one, so a name change keeps the same player.
@@ -165,7 +168,7 @@ public final class Players {
         for (OnlinePlayer player : online) {
             players.add(body(Objects.requireNonNull(player, "player").id(), player.name()));
         }
-        return client.callback(client.transport().request("PUT", "/players/online", Map.of("players", players), true)
+        return client.callback(client.transport().request("PUT", "/players/online", Collections.singletonMap("players", players), true)
                 .thenApply(data -> {
                     Map<?, ?> map = EdoviaClient.asMap(data);
                     return new SyncResult(
@@ -195,7 +198,7 @@ public final class Players {
         if (id != null && !ID.matcher(id).matches()) {
             throw new IllegalArgumentException("A player ID is 1 to 100 letters, digits or _ . : @ -");
         }
-        if (name == null || name.isBlank() || name.length() > 64) {
+        if (name == null || Compat.isBlank(name) || name.length() > 64) {
             throw new IllegalArgumentException("A player name is 1 to 64 characters");
         }
         for (int i = 0; i < name.length(); i++) {

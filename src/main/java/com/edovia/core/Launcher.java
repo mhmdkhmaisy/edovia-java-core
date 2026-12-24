@@ -1,10 +1,12 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
 import com.edovia.core.internal.Json;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -189,8 +191,8 @@ public final class Launcher {
     }
 
     static LauncherInfo toInfo(Map<?, ?> data) {
-        Map<?, ?> server = data.get("server") instanceof Map ? (Map<?, ?>) data.get("server") : Map.of();
-        Map<?, ?> b = data.get("branding") instanceof Map ? (Map<?, ?>) data.get("branding") : Map.of();
+        Map<?, ?> server = data.get("server") instanceof Map ? (Map<?, ?>) data.get("server") : Collections.emptyMap();
+        Map<?, ?> b = data.get("branding") instanceof Map ? (Map<?, ?>) data.get("branding") : Collections.emptyMap();
         Object status = server.get("status");
 
         LauncherBranding branding = new LauncherBranding(
@@ -234,6 +236,6 @@ public final class Launcher {
     }
 
     private static String orDefault(String value, String fallback) {
-        return value == null || value.isBlank() ? fallback : value;
+        return value == null || Compat.isBlank(value) ? fallback : value;
     }
 }

@@ -1,8 +1,10 @@
 package com.edovia.core;
 
+import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -96,7 +98,7 @@ public final class Votes {
                         rows.add(new TopVoter(EdoviaClient.string(row, "name"), EdoviaClient.intOr(row, "votes", 0),
                                 EdoviaClient.instant(row, "last_voted_at")));
                     }
-                    return List.copyOf(rows);
+                    return Collections.unmodifiableList(rows);
                 }));
     }
 
@@ -109,7 +111,11 @@ public final class Votes {
     }
 
     static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+        try {
+            return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException("Every Java has UTF-8", e);
+        }
     }
 
     static List<Map<?, ?>> list(Object value) {

@@ -4,6 +4,27 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+Runs on Java 8 and newer (was 17). Works with Edovia API v1, like 0.8.0.
+
+### Added
+- Java 8 to 16 support, with the same jar for every version. Launcher manifests are verified on Java 8 to 14 too, which have no Ed25519 of their own.
+- `EdoviaClient.Builder.connectionFactory(...)` and `new ClientInstaller(folder, connectionFactory)`: open connections your own way, for a proxy or your own TLS settings.
+
+### Changed
+- Calls use `HttpURLConnection` instead of `java.net.http.HttpClient`, which Java 8 doesn't have, so they use HTTP/1.1 instead of HTTP/2. At most 8 calls run at once and the rest wait their turn in the background.
+- `timeout` limits the whole attempt, including reading the reply. A download that stalls for 60 seconds is tried again.
+- Results such as `Delivery` and `Player` are ordinary final classes instead of records. Their constructors, methods, `equals` and `toString` are the same. Only record patterns (Java 21) no longer work on them.
+- On Java 8, logging goes through `java.util.logging`. Newer versions still use `System.Logger`.
+
+### Removed
+- `EdoviaClient.Builder.httpClient(HttpClient)` and `new ClientInstaller(folder, httpClient)`. Use a connection factory. For a proxy: `.connectionFactory(url -> (HttpURLConnection) url.openConnection(proxy))`.
+
+### Security
+- Certificate checks can't be switched off by other code in the same Java that changes the `HttpsURLConnection` defaults.
+- A key with a space or line break in it is refused when the client is built, without showing the key.
+
 ## [0.8.0] - 2026-12-24
 
 Works with Edovia API v1 (Edovia 0.65). Giving rewards with `DeliveryPoller` or `giveAsync` needs Edovia 0.65; everything else still works with older versions.

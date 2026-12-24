@@ -1,7 +1,10 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Ed25519;
+
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
@@ -20,11 +23,14 @@ public final class TrustedKey {
     // ASN.1 prefix that turns a raw 32-byte Ed25519 key into X.509 SubjectPublicKeyInfo.
     private static final byte[] X509_PREFIX = {0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00};
 
+    /** {@code null} when this Java has no Ed25519 of its own, which came in Java 15. */
     private final PublicKey key;
+    private final byte[] raw;
     private final String encoded;
 
-    private TrustedKey(PublicKey key, String encoded) {
+    private TrustedKey(PublicKey key, byte[] raw, String encoded) {
         this.key = key;
+        this.raw = raw;
         this.encoded = encoded;
     }
 
@@ -49,7 +55,9 @@ public final class TrustedKey {
         System.arraycopy(X509_PREFIX, 0, spki, 0, X509_PREFIX.length);
         System.arraycopy(raw, 0, spki, X509_PREFIX.length, raw.length);
         try {
-            return new TrustedKey(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(spki)), base64.trim());
+            return new TrustedKey(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(spki)), raw, base64.trim());
+        } catch (NoSuchAlgorithmException e) {
+            return new TrustedKey(null, raw, base64.trim());
         } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException("Couldn't read the trusted key", e);
         }
@@ -63,6 +71,9 @@ public final class TrustedKey {
      * @return {@code true} if it's valid for this key
      */
     public boolean verifies(byte[] message, byte[] signature) {
+        if (key == null) {
+            return Ed25519.verify(raw, message, signature);
+        }
         try {
             Signature verifier = Signature.getInstance("Ed25519");
             verifier.initVerify(key);

@@ -1,6 +1,10 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
+
+import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * How many deliveries are waiting to be claimed on your server, as of a heartbeat. Edovia sends it
@@ -17,16 +21,15 @@ import java.util.Map;
  *         }))
  *         .start();
  * }</pre>
- *
- * @param total deliveries waiting, from every source
- * @param players how many different players they are for
- * @param bySource the count per {@link Delivery#source() source}: {@code vote}, {@code store} and
- *                 {@code manual} (rewards sent from the dashboard)
  */
-public record PendingDeliveries(int total, int players, Map<String, Integer> bySource) {
+public final class PendingDeliveries {
 
     /** Nothing waiting. */
-    public static final PendingDeliveries NONE = new PendingDeliveries(0, 0, Map.of());
+    public static final PendingDeliveries NONE = new PendingDeliveries(0, 0, Collections.emptyMap());
+
+    private final int total;
+    private final int players;
+    private final Map<String, Integer> bySource;
 
     /**
      * Copies the per-source counts.
@@ -35,8 +38,39 @@ public record PendingDeliveries(int total, int players, Map<String, Integer> byS
      * @param players how many different players they are for
      * @param bySource the count per source
      */
-    public PendingDeliveries {
-        bySource = bySource == null ? Map.of() : Map.copyOf(bySource);
+    public PendingDeliveries(int total, int players, Map<String, Integer> bySource) {
+        bySource = Compat.copyOf(bySource);
+        this.total = total;
+        this.players = players;
+        this.bySource = bySource;
+    }
+
+    /**
+     * Returns deliveries waiting, from every source.
+     *
+     * @return deliveries waiting
+     */
+    public int total() {
+        return total;
+    }
+
+    /**
+     * Returns how many different players they are for.
+     *
+     * @return how many different players they are for
+     */
+    public int players() {
+        return players;
+    }
+
+    /**
+     * Returns the count per {@link Delivery#source() source}: {@code vote}, {@code store} and
+     * {@code manual} (rewards sent from the dashboard).
+     *
+     * @return the count per source
+     */
+    public Map<String, Integer> bySource() {
+        return bySource;
     }
 
     /**
@@ -83,5 +117,29 @@ public record PendingDeliveries(int total, int players, Map<String, Integer> byS
      */
     public boolean isEmpty() {
         return total == 0;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof PendingDeliveries)) {
+            return false;
+        }
+        PendingDeliveries other = (PendingDeliveries) o;
+        return total == other.total
+                && players == other.players
+                && Objects.equals(bySource, other.bySource);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(total, players, bySource);
+    }
+
+    @Override
+    public String toString() {
+        return "PendingDeliveries[total=" + total + ", players=" + players + ", bySource=" + bySource + "]";
     }
 }

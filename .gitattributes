@@ -2,3 +2,4 @@
 mvnw text eol=lf
 *.cmd text eol=crlf
 *.jar binary
+*.p12 binary

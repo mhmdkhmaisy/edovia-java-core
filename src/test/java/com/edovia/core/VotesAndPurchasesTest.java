@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,7 +55,7 @@ class VotesAndPurchasesTest {
         assertTrue(status.canVote());
         assertEquals(2, status.sites().size());
         assertEquals(Instant.parse("2026-12-16T22:00:00Z"), status.sites().get(0).nextVoteAt());
-        assertEquals(List.of("TopG"), status.availableSites().stream().map(VoteStatus.Site::name).toList());
+        assertEquals(Arrays.asList("TopG"), status.availableSites().stream().map(VoteStatus.Site::name).collect(Collectors.toList()));
         assertNull(status.sites().get(1).lastVotedAt());
     }
 

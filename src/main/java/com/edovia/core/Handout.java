@@ -1,6 +1,10 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Log;
+import com.edovia.core.internal.Timer;
+
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,14 +12,13 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Gives one claim's deliveries, at most once each: start them in Edovia, run the handler, report
  * the results. A started delivery never comes back by itself, so nothing has to be remembered here.
  */
 final class Handout {
-
-    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
 
     private static final long FIRST_RESEND_SECONDS = 5;
     private static final long MAX_RESEND_SECONDS = 60;
@@ -40,11 +43,11 @@ final class Handout {
     /** Asks Edovia which deliveries may be given now. If there's no answer, none are, and they go back to the queue. */
     CompletableFuture<List<Delivery>> start() {
         if (claimed.isEmpty()) {
-            return CompletableFuture.completedFuture(List.of());
+            return CompletableFuture.completedFuture(Collections.emptyList());
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("claim", claim);
-        body.put("ids", claimed.stream().map(Delivery::id).toList());
+        body.put("ids", claimed.stream().map(Delivery::id).collect(Collectors.toList()));
         return client.transport().request("POST", "/deliveries/start", body, true)
                 .thenApply(Deliveries::toList)
                 .whenComplete((allowed, error) -> {
@@ -100,10 +103,10 @@ final class Handout {
                 .<Void>thenApply(ignored -> null)
                 .whenComplete((ignored, error) -> {
                     if (error != null && canResend(error)) {
-                        LOGGER.log(System.Logger.Level.DEBUG, () -> "Edovia didn't get the delivery results, sending them again in "
+                        Log.debug(() -> "Edovia didn't get the delivery results, sending them again in "
                                 + resendSeconds + " s");
-                        CompletableFuture.delayedExecutor(resendSeconds, TimeUnit.SECONDS)
-                                .execute(() -> send(body, Math.min(resendSeconds * 2, MAX_RESEND_SECONDS)));
+                        Timer.after(TimeUnit.SECONDS.toMillis(resendSeconds),
+                                () -> send(body, Math.min(resendSeconds * 2, MAX_RESEND_SECONDS)));
                     }
                 });
     }

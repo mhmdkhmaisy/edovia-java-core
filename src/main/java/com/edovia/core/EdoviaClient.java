@@ -1,10 +1,10 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
 import com.edovia.core.internal.Transport;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -424,11 +424,6 @@ public final class EdoviaClient implements AutoCloseable {
         CallbackFuture(CompletableFuture<T> source) {
             this.source = source;
         }
-
-        @Override
-        public <U> CompletableFuture<U> newIncompleteFuture() {
-            return new CompletableFuture<>();
-        }
     }
 
     Transport transport() {
@@ -562,7 +557,7 @@ public final class EdoviaClient implements AutoCloseable {
         private int maxRetries = 2;
         private Duration retryBackoff = Duration.ofMillis(500);
         private Duration maxRetryAfter = Duration.ofSeconds(30);
-        private HttpClient httpClient;
+        private ConnectionFactory connectionFactory;
         private Executor callbackExecutor;
 
         private Builder() {
@@ -577,13 +572,16 @@ public final class EdoviaClient implements AutoCloseable {
          * @throws IllegalArgumentException if the key doesn't look like an Edovia key
          */
         public Builder serverKey(String serverKey) {
-            if (serverKey == null || serverKey.isBlank()) {
+            if (serverKey == null || Compat.isBlank(serverKey)) {
                 throw new IllegalArgumentException("The server API key is empty. Set it from your config or the EDOVIA_SERVER_KEY environment variable.");
             }
             String trimmed = serverKey.trim();
             if (!trimmed.startsWith(KEY_PREFIX)) {
                 // Don't echo the value: it might be some other secret.
                 throw new IllegalArgumentException("That doesn't look like an Edovia server API key (they start with " + KEY_PREFIX + ")");
+            }
+            if (!trimmed.chars().allMatch(c -> c > 0x20 && c < 0x7F)) {
+                throw new IllegalArgumentException("The server API key has a space, line break or other stray character in it. Copy it again.");
             }
             this.serverKey = trimmed;
             return this;
@@ -621,7 +619,9 @@ public final class EdoviaClient implements AutoCloseable {
         }
 
         /**
-         * Sets how many times a transient failure is retried. Default 2; 0 turns retries off.
+         * Sets how many times a transient failure is retried. Default 2; 0 turns retries off, except
+         * that Java itself sends a request again when the connection closes before any reply. Every
+         * call is safe to repeat.
          *
          * @param maxRetries from 0 to 10
          * @return this builder
@@ -635,14 +635,13 @@ public final class EdoviaClient implements AutoCloseable {
         }
 
         /**
-         * Uses your own {@link HttpClient}, for example to set a proxy. By default the client creates
-         * one.
+         * Opens connections your own way, for example through a proxy or with your own TLS settings.
          *
-         * @param httpClient the HTTP client
+         * @param connectionFactory opens each connection
          * @return this builder
          */
-        public Builder httpClient(HttpClient httpClient) {
-            this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+        public Builder connectionFactory(ConnectionFactory connectionFactory) {
+            this.connectionFactory = Objects.requireNonNull(connectionFactory, "connectionFactory");
             return this;
         }
 
@@ -684,17 +683,12 @@ public final class EdoviaClient implements AutoCloseable {
          * @return the client
          */
         public EdoviaClient build() {
-            HttpClient http = httpClient != null ? httpClient : HttpClient.newBuilder()
-                    .connectTimeout(timeout)
-                    // Never follow redirects: that could send the key to another host.
-                    .followRedirects(HttpClient.Redirect.NEVER)
-                    .build();
             String root = baseUrl.replaceAll("/+$", "");
             if (!root.endsWith("/api/v1")) {
                 root = root + "/api/v1";
             }
-            String userAgent = "edovia-java-core/" + VERSION + " (Java " + Runtime.version().feature() + ")";
-            return new EdoviaClient(new Transport(http, root, serverKey, timeout, maxRetries,
+            String userAgent = "edovia-java-core/" + VERSION + " (Java " + Compat.javaVersion() + ")";
+            return new EdoviaClient(new Transport(connectionFactory, root, serverKey, timeout, maxRetries,
                     retryBackoff, maxRetryAfter, userAgent), callbackExecutor);
         }
     }
