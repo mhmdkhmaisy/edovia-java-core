@@ -14,7 +14,7 @@
  *
  * // Players and rewards:
  * edovia.players().loginAsync(player.getId(), player.getName());
- * edovia.deliveries().claimAsync(player.getId(), player.getName());
+ * edovia.deliveries().giveAsync(player.getId(), player.getName(), delivery -> give(player, delivery));
  * }</pre>
  *
  * <p>Everything public in this package is a stable contract and follows semantic versioning.

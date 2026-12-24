@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,7 +17,7 @@ import java.util.function.Supplier;
 
 /**
  * Hands out rewards on a background thread: every interval it claims what's waiting for the
- * players online, gives each delivery to your {@link DeliveryHandler}, and confirms or returns it.
+ * players online, gives each delivery to your {@link DeliveryHandler}, and reports the results.
  * Rewards sent from the dashboard, vote rewards and store purchases all arrive this way.
  *
  * <pre>{@code
@@ -37,16 +38,18 @@ import java.util.function.Supplier;
  *             delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
  *             return DeliveryOutcome.delivered();
  *         })
- *         .remember(GivenDeliveries.file(Path.of("data", "edovia-given.txt")))
  *         .start();
  *
  * // When a player types ::claim, check now instead of waiting:
  * poller.pollNow();
  * }</pre>
  *
- * <p>Nothing is given twice: the poller remembers each delivery it gave until Edovia confirms it,
- * so if a confirm doesn't get through and the delivery comes back, it is only confirmed. Use
- * {@link GivenDeliveries#file(java.nio.file.Path)} to keep that memory across restarts.
+ * <p>Nothing is given twice, and there is nothing to store on your side: Edovia marks deliveries as
+ * being given right before your handler runs, and never hands those out again by itself. Results
+ * that don't get through are sent again in the background. If the server crashes in between,
+ * your team sees the delivery as "Needs checking" on the Rewards page.
+ *
+ * <p>Up to {@value Deliveries#MAX_CLAIM} deliveries take three requests in total. Needs Edovia 0.65 or newer.
  *
  * <p>The poller's thread is a daemon thread. Errors go to {@link Builder#onError(Consumer)} and
  * the poller keeps going. {@link EdoviaClient#close()} stops it.
@@ -67,7 +70,6 @@ public final class DeliveryPoller {
     private final EdoviaClient client;
     private final Supplier<? extends Collection<OnlinePlayer>> onlinePlayers;
     private final DeliveryHandler handler;
-    private final GivenDeliveries given;
     private final Consumer<Throwable> onError;
     private final ScheduledExecutorService executor;
     private final AtomicInteger failures = new AtomicInteger();
@@ -77,7 +79,6 @@ public final class DeliveryPoller {
         this.client = builder.client;
         this.onlinePlayers = builder.onlinePlayers;
         this.handler = builder.handler;
-        this.given = builder.given;
         this.onError = builder.onError;
         this.executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "edovia-deliveries");
@@ -96,7 +97,7 @@ public final class DeliveryPoller {
         if (isRunning()) {
             try {
                 executor.execute(this::poll);
-            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            } catch (RejectedExecutionException ignored) {
                 // Stopped in the meantime.
             }
         }
@@ -140,11 +141,7 @@ public final class DeliveryPoller {
     private void poll() {
         try {
             for (int round = 0; round < MAX_ROUNDS && isRunning(); round++) {
-                List<Delivery> claimed = claim();
-                for (Delivery delivery : claimed) {
-                    process(delivery);
-                }
-                if (claimed.size() < Deliveries.MAX_CLAIM) {
+                if (giveNext() < Deliveries.MAX_CLAIM) {
                     break;
                 }
             }
@@ -155,48 +152,34 @@ public final class DeliveryPoller {
         }
     }
 
-    private List<Delivery> claim() throws Exception {
-        if (onlinePlayers == null) {
-            return client.deliveries().claimAny(Deliveries.MAX_CLAIM);
-        }
-        Collection<OnlinePlayer> online = onGameThread(onlinePlayers::get);
-        if (online == null || online.isEmpty()) {
-            return List.of();
-        }
-        return client.deliveries().claimFor(online);
-    }
-
-    private void process(Delivery delivery) {
-        try {
-            if (!given.contains(delivery.id())) {
-                DeliveryOutcome outcome;
-                try {
-                    outcome = Objects.requireNonNull(onGameThread(() -> handler.handle(delivery)),
-                            "The delivery handler returned null");
-                } catch (Throwable error) {
-                    // It may have given part of it: never hand it out again by itself.
-                    report(error);
-                    client.deliveries().fail(delivery.id(), "Error in the game's delivery handler: " + error, false);
-                    return;
-                }
-                switch (outcome.type()) {
-                    case RETRY_LATER:
-                        client.deliveries().fail(delivery.id(), outcome.reason(), true);
-                        return;
-                    case FAILED:
-                        client.deliveries().fail(delivery.id(), outcome.reason(), false);
-                        return;
-                    default:
-                        given.add(delivery.id());
-                        delivered.incrementAndGet();
-                }
+    /** Gives one claim's deliveries. Returns how many were claimed. */
+    private int giveNext() throws Exception {
+        Collection<OnlinePlayer> online = null;
+        if (onlinePlayers != null) {
+            online = onGameThread(onlinePlayers::get);
+            if (online == null || online.isEmpty()) {
+                return 0;
             }
-            client.deliveries().confirm(delivery.id());
-            given.remove(delivery.id());
-        } catch (Throwable error) {
-            // A failed confirm: the ID stays remembered, so the delivery is only confirmed when it comes back.
-            report(error);
         }
+        Handout handout = EdoviaClient.await(client.deliveries().handout(online));
+        List<Delivery> allowed = EdoviaClient.await(handout.start());
+        if (!allowed.isEmpty()) {
+            Handout.Results results;
+            try {
+                results = onGameThread(() -> handout.give(allowed, handler, this::report));
+            } catch (RejectedExecutionException shuttingDown) {
+                handout.release(allowed, "The game server was shutting down");
+                throw shuttingDown;
+            }
+            delivered.addAndGet(results.summary().given());
+            try {
+                EdoviaClient.await(handout.report(results));
+            } catch (EdoviaException error) {
+                // Still sent again in the background, so this only tells the owner.
+                report(error);
+            }
+        }
+        return handout.claimed().size();
     }
 
     /** Runs on the callback executor when there is one, and waits for the result. */
@@ -246,7 +229,6 @@ public final class DeliveryPoller {
         private Supplier<? extends Collection<OnlinePlayer>> onlinePlayers;
         private boolean anyPlayer;
         private DeliveryHandler handler;
-        private GivenDeliveries given;
         private Duration interval = DEFAULT_INTERVAL;
         private Duration initialDelay = Duration.ofSeconds(5);
         private Consumer<Throwable> onError = Builder::logFailure;
@@ -292,19 +274,6 @@ public final class DeliveryPoller {
         }
 
         /**
-         * Sets where to remember deliveries that were given but not yet confirmed. Defaults to
-         * {@link GivenDeliveries#inMemory()}. Use {@link GivenDeliveries#file(java.nio.file.Path)} to survive
-         * restarts.
-         *
-         * @param given the store
-         * @return this builder
-         */
-        public Builder remember(GivenDeliveries given) {
-            this.given = Objects.requireNonNull(given, "given");
-            return this;
-        }
-
-        /**
          * Sets how often to poll. Default 30 seconds.
          *
          * @param interval at least {@link DeliveryPoller#MIN_INTERVAL}
@@ -337,7 +306,7 @@ public final class DeliveryPoller {
         }
 
         /**
-         * Sets what to do when a poll, a handler or a confirm fails. By default the error is
+         * Sets what to do when a poll or a handler fails. By default the error is
          * logged through {@link System.Logger} as a warning. The poller keeps going either way.
          *
          * @param onError receives the error
@@ -364,9 +333,6 @@ public final class DeliveryPoller {
                 throw new IllegalStateException("Choose onlinePlayers(...) or anyPlayer() before start()");
             }
             client.requireKey();
-            if (given == null) {
-                given = GivenDeliveries.inMemory();
-            }
             DeliveryPoller poller = new DeliveryPoller(this);
             client.remember(poller);
             return poller;

@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Pattern;
 
 /**
@@ -16,27 +19,30 @@ import java.util.regex.Pattern;
  * and store purchases. Get it from {@link EdoviaClient#deliveries()}. Every call needs the
  * {@code deliveries:write} ability.
  *
- * <p>The flow is claim, give, confirm:
+ * <p>You write one thing: the code that gives the items, a {@link DeliveryHandler}. Then either let
+ * a {@link #poller() DeliveryPoller} hand out rewards to everyone online on a timer, or check one
+ * player when you like, such as when they log in or open a reward chest:
  *
  * <pre>{@code
- * // When a player logs in, or when they type ::claim:
- * edovia.deliveries().claimAsync(player.getId(), player.getName()).thenAccept(deliveries ->
- *     // Back on the game thread, however your base does that:
- *     World.submit(() -> {
- *         for (Delivery delivery : deliveries) {
- *             delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
- *             edovia.deliveries().confirmAsync(delivery.id());
- *         }
- *     }));
+ * edovia.deliveries().giveAsync(player.getId(), player.getName(), delivery -> {
+ *     if (player.getInventory().freeSlots() < delivery.items().size()) {
+ *         return DeliveryOutcome.retryLater("Inventory full");
+ *     }
+ *     delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
+ *     return DeliveryOutcome.delivered();
+ * });
  * }</pre>
  *
- * <p>A claim lasts 10 minutes. A delivery that isn't confirmed or failed by then goes back to the
- * queue, so a crash never loses a reward. If a delivery could come back after you gave it (your
- * confirm didn't get through), store its {@link Delivery#id() ID} with the player and skip it the
- * second time. Confirming is always safe to repeat.
+ * <p><b>Nothing is given twice, and you don't have to remember anything.</b> Right before your
+ * handler runs, Edovia marks the deliveries as being given. From then on it never hands them out
+ * again by itself, even if your server crashes or the network drops. If the server stops before
+ * it could report what happened, your team sees the delivery as "Needs checking" on the
+ * Rewards page and decides whether to send it again.
  *
- * <p>The simplest way to do all of this is a {@link #poller() DeliveryPoller}, which claims for
- * everyone online on a timer, hands each delivery to your code and remembers what was given.
+ * <p>{@link #claim(String, String) claim}, {@link #confirm(String) confirm} and
+ * {@link #fail(String, String, boolean) fail} are the separate steps, for games that need full
+ * control. A claim lasts 10 minutes, and a delivery that isn't confirmed or failed by then goes
+ * back to the queue. With these, remembering what you already gave is up to you.
  *
  * <p>Each claim sends a fresh {@code Idempotency-Key}, so when a claim is retried after a lost
  * response, Edovia returns the deliveries the first attempt claimed instead of holding them for
@@ -49,6 +55,8 @@ public final class Deliveries {
 
     /** The most players one {@link #claimFor(Collection)} takes. */
     public static final int MAX_PLAYERS = 1000;
+
+    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
 
     private static final Pattern DELIVERY_ID = Pattern.compile("[0-9A-Za-z]{26}");
 
@@ -137,8 +145,8 @@ public final class Deliveries {
     }
 
     /**
-     * Claims everything waiting for any of these players in one call: pass everyone online. This
-     * is what a {@link #poller() DeliveryPoller} does every interval.
+     * Claims everything waiting for any of these players in one call: pass everyone online. A
+     * {@link #poller() DeliveryPoller} does this every interval, and gives and reports them too.
      *
      * <p>Needs Edovia 0.34 or newer. Older versions ignore the list and claim for anyone.
      *
@@ -160,19 +168,12 @@ public final class Deliveries {
      */
     public CompletableFuture<List<Delivery>> claimForAsync(Collection<OnlinePlayer> players) {
         Objects.requireNonNull(players, "players");
-        if (players.size() > MAX_PLAYERS) {
-            throw new IllegalArgumentException("claimFor takes at most " + MAX_PLAYERS + " players");
-        }
+        Map<String, Object> body = playersBody(players);
         client.requireKey();
         if (players.isEmpty()) {
             return client.callback(CompletableFuture.completedFuture(List.of()));
         }
-        List<Object> body = new ArrayList<>(players.size());
-        for (OnlinePlayer player : players) {
-            Objects.requireNonNull(player, "player");
-            body.add(Players.body(player.id(), player.name()));
-        }
-        return client.callback(claimRequest("/deliveries/claim", Map.of("players", body)));
+        return client.callback(claimRequest("/deliveries/claim", body));
     }
 
     /**
@@ -185,10 +186,122 @@ public final class Deliveries {
         return new DeliveryPoller.Builder(client);
     }
 
-    private CompletableFuture<List<Delivery>> claimRequest(String path, Object body) {
+    /**
+     * Gives a player everything waiting for them: collects it, runs your handler for each delivery
+     * and tells Edovia what happened. No delivery is ever given twice, see {@link Deliveries}.
+     *
+     * <p>The handler runs on the {@link EdoviaClient.Builder#callbackExecutor(java.util.concurrent.Executor)
+     * callback executor} when one is set (usually your game thread), otherwise on an HTTP thread.
+     * The future completes right after the handlers ran, on the same thread. Don't wait for it
+     * (with {@code join()}) on the game thread, since the handler needs that thread.
+     *
+     * <pre>{@code
+     * edovia.deliveries().giveAsync(player.getId(), player.getName(), delivery -> give(player, delivery))
+     *         .thenAccept(result -> {
+     *             if (result.isEmpty()) {
+     *                 player.sendMessage("You have nothing waiting.");
+     *             }
+     *         });
+     * }</pre>
+     *
+     * <p>Needs Edovia 0.65 or newer.
+     *
+     * @param id your game's ID for the player, or {@code null} to go by name only
+     * @param name the player's name
+     * @param handler gives a delivery and says what happened
+     * @return a future with how many were given, put back and failed; it fails with an
+     *     {@link EdoviaException} if Edovia couldn't be reached, and then nothing was given
+     * @throws IllegalArgumentException if the ID or name breaks the API's limits
+     */
+    public CompletableFuture<GiveResult> giveAsync(String id, String name, DeliveryHandler handler) {
+        Players.checkPlayer(id, name);
+        Objects.requireNonNull(handler, "handler");
+        client.requireKey();
+        CompletableFuture<GiveResult> done = new CompletableFuture<>();
+        handout("/deliveries/claim", Map.of("player", Players.body(id, name)))
+                .thenCompose(handout -> handout.start().thenAccept(allowed -> giveThenReport(handout, allowed, handler, done)))
+                .whenComplete((ignored, error) -> {
+                    if (error != null) {
+                        client.callback(CompletableFuture.<GiveResult>failedFuture(unwrap(error)))
+                                .whenComplete((none, failure) -> done.completeExceptionally(failure));
+                    }
+                });
+        return done;
+    }
+
+    /**
+     * Gives everything waiting for a player with a numeric ID. See
+     * {@link #giveAsync(String, String, DeliveryHandler)}.
+     *
+     * @param id your game's ID for the player
+     * @param name the player's name
+     * @param handler gives a delivery and says what happened
+     * @return a future with how many were given, put back and failed
+     */
+    public CompletableFuture<GiveResult> giveAsync(long id, String name, DeliveryHandler handler) {
+        return giveAsync(Long.toString(id), name, handler);
+    }
+
+    private void giveThenReport(Handout handout, List<Delivery> allowed, DeliveryHandler handler,
+                                CompletableFuture<GiveResult> done) {
+        Runnable give = () -> {
+            Handout.Results results = handout.give(allowed, handler, Deliveries::logFailure);
+            handout.report(results).whenComplete((ignored, error) -> {
+                if (error != null) {
+                    logFailure(error);
+                }
+            });
+            done.complete(results.summary());
+        };
+        Executor executor = client.callbackExecutor();
+        if (executor == null) {
+            give.run();
+            return;
+        }
+        try {
+            executor.execute(give);
+        } catch (RejectedExecutionException shuttingDown) {
+            handout.release(allowed, "The game server was shutting down");
+            throw shuttingDown;
+        }
+    }
+
+    private static void logFailure(Throwable error) {
+        LOGGER.log(System.Logger.Level.WARNING, "Edovia deliveries: " + unwrap(error).getMessage());
+    }
+
+    static Throwable unwrap(Throwable error) {
+        return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+    }
+
+    /** Claims for these players, or for anyone when {@code null}, to be given by the poller. */
+    CompletableFuture<Handout> handout(Collection<OnlinePlayer> players) {
+        return players == null
+                ? handout("/deliveries/claim?limit=" + MAX_CLAIM, null)
+                : handout("/deliveries/claim", playersBody(players));
+    }
+
+    private CompletableFuture<Handout> handout(String path, Object body) {
         // One key per claim, the same on its retries: a retried claim gets the same deliveries back.
-        Map<String, String> headers = Map.of("Idempotency-Key", "claim-" + UUID.randomUUID());
-        return client.transport().request("POST", path, body, true, headers).thenApply(Deliveries::toList);
+        String key = "claim-" + UUID.randomUUID();
+        return client.transport().request("POST", path, body, true, Map.of("Idempotency-Key", key))
+                .thenApply(data -> new Handout(client, key, toList(data)));
+    }
+
+    private CompletableFuture<List<Delivery>> claimRequest(String path, Object body) {
+        return handout(path, body).thenApply(Handout::claimed);
+    }
+
+    private static Map<String, Object> playersBody(Collection<OnlinePlayer> players) {
+        if (players.size() > MAX_PLAYERS) {
+            throw new IllegalArgumentException("At most " + MAX_PLAYERS + " players fit in one claim");
+        }
+        List<Object> body = new ArrayList<>(players.size());
+        for (OnlinePlayer player : players) {
+            Objects.requireNonNull(player, "player");
+            body.add(Players.body(player.id(), player.name()));
+        }
+        return Map.of("players", body);
     }
 
     /**
@@ -263,7 +376,7 @@ public final class Deliveries {
         return deliveryId.toLowerCase();
     }
 
-    private static List<Delivery> toList(Object data) {
+    static List<Delivery> toList(Object data) {
         if (!(data instanceof List)) {
             throw new EdoviaException("Edovia sent an unexpected response");
         }
