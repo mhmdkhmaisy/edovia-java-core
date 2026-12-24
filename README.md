@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.7.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.8.0")
 }
 ```
 
@@ -53,7 +53,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.7.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.8.0'
 }
 ```
 
@@ -70,7 +70,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.7.0</version>
+    <version>v0.8.0</version>
 </dependency>
 ```
 
@@ -163,7 +163,7 @@ edovia.players().syncAsync(world.getPlayers().stream()
 
 ### Hand out rewards
 
-Needs the "Collect and confirm rewards to hand out in game" ability. Store purchases, vote rewards and rewards sent from the dashboard wait in Edovia until your server gives them. A delivery poller does it all for you: every 30 seconds it claims what's waiting for the players online, hands each delivery to your code, and confirms it.
+Needs the "Collect and confirm rewards to hand out in game" ability. Store purchases, vote rewards and rewards sent from the dashboard wait in Edovia until your server gives them. You only write the code that gives the items. A delivery poller does the rest: every 30 seconds it collects what's waiting for the players online, hands each delivery to your code, and reports how it went. Needs Edovia 0.65 or newer.
 
 ```java
 EdoviaClient edovia = EdoviaClient.builder()
@@ -187,7 +187,6 @@ DeliveryPoller poller = edovia.deliveries().poller()
             delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
             return DeliveryOutcome.delivered();
         })
-        .remember(GivenDeliveries.file(Path.of("data", "edovia-given.txt")))
         .start();
 
 // When a player types ::claim, check now instead of waiting:
@@ -196,26 +195,26 @@ poller.pollNow();
 
 Return `retryLater` to put a delivery back in the queue, or `failed` to show it as failed to your team. If your handler throws, the delivery is marked failed, so it's never given twice by accident. Use `.anyPlayer()` instead of `.onlinePlayers(...)` if your game can deliver to offline players, for example through a mailbox.
 
-**Nothing is given twice.** The poller remembers each delivery it gave until Edovia confirms it. If a confirm doesn't get through, the delivery comes back after 10 minutes, and the poller only confirms it. `GivenDeliveries.file(...)` keeps that memory across restarts, which also covers a crash between giving and confirming.
-
-To do it yourself, claim, give, then confirm:
+To check a single player, for example when they log in, talk to an NPC or open a reward chest, use `giveAsync` with the same kind of handler:
 
 ```java
-edovia.deliveries().claimAsync(player.getId(), player.getName()).thenAccept(deliveries -> {
-    for (Delivery delivery : deliveries) {
-        delivery.items().forEach(item -> player.getInventory().add(item.idAsInt(), item.amount()));
-        edovia.deliveries().confirmAsync(delivery.id());
-    }
-});
-
-// Everyone online in one call:
-edovia.deliveries().claimForAsync(onlinePlayers);
-
-// If it can't be given now, put it back in the queue (or pass false to mark it failed for your team):
-edovia.deliveries().failAsync(delivery.id(), "Inventory full", true);
+edovia.deliveries().giveAsync(player.getId(), player.getName(), delivery -> give(player, delivery))
+        .thenAccept(result -> {
+            if (result.isEmpty()) {
+                player.sendMessage("You have nothing waiting.");
+            }
+        });
 ```
 
-A claim lasts 10 minutes. Anything not confirmed by then goes back to the queue, so a crash never loses a reward. Confirming is safe to repeat. Every claim carries an idempotency key, so a claim that's retried after a lost response gets the same deliveries back instead of leaving them stuck for 10 minutes. `delivery.isPurchase()`, `delivery.isVoteReward()` and `delivery.ref()` (the order ID for a purchase) tell you where it came from.
+The result has `given()`, `retryLater()` and `failed()` counts. If Edovia can't be reached, the future fails and nothing was given. It's safe to use beside the poller: a reward only ever goes to one of them.
+
+**Nothing is given twice, and you don't store anything.** Right before your handler runs, the library asks Edovia to mark the rewards as being given. From then on Edovia never hands them out again by itself. The results go back in one call, and are sent again in the background if the connection drops.
+
+**If your server crashes** between giving and reporting, nobody can know for sure whether the player got the items. After 10 minutes your team sees the reward as **Needs checking** on the Rewards page, and picks **Mark as delivered** or **Send again**.
+
+The separate steps are still there for full control: `claimAsync`, `claimForAsync`, `claimAnyAsync`, `confirmAsync` and `failAsync`. With those, a claim that isn't confirmed in 10 minutes goes back to the queue, and remembering what you already gave is up to you.
+
+`delivery.isPurchase()`, `delivery.isVoteReward()` and `delivery.ref()` (the order ID for a purchase) tell you where it came from.
 
 ### Votes
 

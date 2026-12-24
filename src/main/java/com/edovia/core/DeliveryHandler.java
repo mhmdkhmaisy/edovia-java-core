@@ -1,9 +1,10 @@
 package com.edovia.core;
 
 /**
- * Gives one delivery in game, for a {@link DeliveryPoller}. It runs on the client's
+ * Gives one delivery in game, for a {@link DeliveryPoller} or
+ * {@link Deliveries#giveAsync(String, String, DeliveryHandler)}. It runs on the client's
  * {@link EdoviaClient.Builder#callbackExecutor(java.util.concurrent.Executor) callback executor}
- * when one is set (usually your game thread), otherwise on the poller's own thread.
+ * when one is set (usually your game thread), otherwise on the poller's own thread or an HTTP thread.
  *
  * <pre>{@code
  * DeliveryHandler handler = delivery -> {

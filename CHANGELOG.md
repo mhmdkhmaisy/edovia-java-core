@@ -4,6 +4,21 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+Works with Edovia API v1 (Edovia 0.65). Giving rewards with `DeliveryPoller` or `giveAsync` needs Edovia 0.65; everything else still works with older versions.
+
+### Added
+- `deliveries().giveAsync(id, name, handler)`: gives one player everything waiting for them with a single call. The `GiveResult` says how many were given, put back or failed, and whether nothing was waiting.
+
+### Changed
+- Nothing is given twice, without storing anything in the game: Edovia marks deliveries as being given right before the handler runs, and never hands those out again by itself. If the server crashes before reporting, the team settles the delivery on the dashboard.
+- `DeliveryPoller` reports a whole claim's results in one request, so up to 100 rewards take three requests instead of one each. Results that don't get through are sent again in the background.
+- With a callback executor, one claim's deliveries are given in one task instead of one task each.
+
+### Removed
+- `GivenDeliveries` and `DeliveryPoller.Builder.remember(...)`. Delete those lines from your code, along with the file it wrote.
+
 ## [0.7.0] - 2026-12-17
 
 Works with Edovia API v1 (Edovia 0.41). The new calls need Edovia 0.41; everything else still works with older versions.

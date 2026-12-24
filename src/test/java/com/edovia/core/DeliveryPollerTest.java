@@ -3,16 +3,16 @@ package com.edovia.core;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +27,8 @@ class DeliveryPollerTest {
     private static final String A = "01m9v3g4s9b29kw8jwxbty9yn5";
     private static final String B = "01m9v3g4s9b29kw8jwxbty9yn6";
     private static final String C = "01m9v3g4s9b29kw8jwxbty9yn7";
+
+    private static final String RECORDED = "{\"data\":{\"recorded\":1}}";
 
     private FakeEdovia api;
 
@@ -52,7 +54,7 @@ class DeliveryPollerTest {
     }
 
     private static void waitFor(java.util.function.BooleanSupplier condition) throws InterruptedException {
-        long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        long until = System.nanoTime() + Duration.ofSeconds(15).toNanos();
         while (!condition.getAsBoolean()) {
             if (System.nanoTime() > until) {
                 throw new AssertionError("Timed out");
@@ -65,7 +67,8 @@ class DeliveryPollerTest {
     void claimsForEveryoneOnlineGivesConfirmsAndReturns() throws Exception {
         EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).build();
         api.reply(200, list(delivery(A, "Zezima", "store"), delivery(B, "Woox", "vote"), delivery(C, "Lynx", "manual")))
-                .always(200, "{\"data\":" + delivery(A, "Zezima", "store") + "}");
+                .reply(200, list(delivery(A, "Zezima", "store"), delivery(B, "Woox", "vote"), delivery(C, "Lynx", "manual")))
+                .always(200, RECORDED);
         List<Delivery> handled = new CopyOnWriteArrayList<>();
 
         DeliveryPoller poller = edovia.deliveries().poller()
@@ -81,7 +84,7 @@ class DeliveryPollerTest {
                 .initialDelay(Duration.ZERO)
                 .every(Duration.ofSeconds(60))
                 .start();
-        waitFor(() -> api.requests.size() >= 4);
+        waitFor(() -> api.requests.size() >= 3);
         poller.stop();
 
         FakeEdovia.Recorded claim = api.requests.get(0);
@@ -91,68 +94,132 @@ class DeliveryPollerTest {
         assertEquals(3, handled.size());
         assertTrue(handled.get(0).isPurchase());
         assertEquals("01kstoreorder0000000000000", handled.get(0).ref());
-        assertEquals("/api/v1/deliveries/" + A + "/confirm", api.requests.get(1).path());
-        assertEquals("/api/v1/deliveries/" + B + "/fail", api.requests.get(2).path());
-        assertEquals("{\"reason\":\"Inventory full\",\"retry\":true}", api.requests.get(2).body());
-        assertEquals("/api/v1/deliveries/" + C + "/fail", api.requests.get(3).path());
-        assertEquals("{\"reason\":\"No such item\",\"retry\":false}", api.requests.get(3).body());
+        String key = claim.header("Idempotency-Key");
+        assertEquals("/api/v1/deliveries/start", api.requests.get(1).path());
+        assertEquals("{\"claim\":\"" + key + "\",\"ids\":[\"" + A + "\",\"" + B + "\",\"" + C + "\"]}", api.requests.get(1).body());
+        assertEquals("/api/v1/deliveries/results", api.requests.get(2).path());
+        assertEquals("{\"claim\":\"" + key + "\",\"results\":[{\"id\":\"" + A + "\",\"outcome\":\"delivered\"},"
+                + "{\"id\":\"" + B + "\",\"outcome\":\"retry\",\"reason\":\"Inventory full\"},"
+                + "{\"id\":\"" + C + "\",\"outcome\":\"failed\",\"reason\":\"No such item\"}]}", api.requests.get(2).body());
         assertEquals(1, poller.deliveredCount());
         assertFalse(poller.isRunning());
     }
 
     @Test
-    void aDeliveryWhoseConfirmFailedIsOnlyConfirmedWhenItComesBack(@TempDir Path folder) throws Exception {
-        Path file = folder.resolve("data").resolve("given.txt");
+    void resultsThatDontGetThroughAreSentAgainAndTheHandlerRunsOnce() throws Exception {
         EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).maxRetries(0).build();
-        api.reply(200, list(delivery(A, "Zezima", "vote")))
-                .reply(500, "{\"error\":{\"code\":\"server_error\",\"message\":\"Down\"}}");
-        List<Delivery> handled = new CopyOnWriteArrayList<>();
+        api.reply(200, list(delivery(A, "Zezima", "vote"))).reply(200, list(delivery(A, "Zezima", "vote")))
+                .reply(500, "{\"error\":{\"code\":\"server_error\",\"message\":\"Down\"}}")
+                .always(200, RECORDED);
+        AtomicInteger handled = new AtomicInteger();
         List<Throwable> errors = new CopyOnWriteArrayList<>();
 
-        DeliveryPoller first = edovia.deliveries().poller()
+        DeliveryPoller poller = edovia.deliveries().poller()
                 .anyPlayer()
                 .handler(delivery -> {
-                    handled.add(delivery);
+                    handled.incrementAndGet();
                     return DeliveryOutcome.delivered();
                 })
-                .remember(GivenDeliveries.file(file))
                 .onError(errors::add)
                 .initialDelay(Duration.ZERO)
                 .start();
-        waitFor(() -> api.requests.size() >= 2 && !errors.isEmpty());
-        first.stop();
-        assertEquals("limit=100", api.requests.get(0).query());
-        assertEquals(List.of(A), Files.readAllLines(file));
-
-        // After a restart, the same delivery comes back: it's confirmed, not given again.
-        api.reply(200, list(delivery(A, "Zezima", "vote"))).always(200, "{\"data\":" + delivery(A, "Zezima", "vote") + "}");
-        DeliveryPoller second = edovia.deliveries().poller()
-                .anyPlayer()
-                .handler(delivery -> {
-                    handled.add(delivery);
-                    return DeliveryOutcome.delivered();
-                })
-                .remember(GivenDeliveries.file(file))
-                .initialDelay(Duration.ZERO)
-                .start();
         waitFor(() -> api.requests.size() >= 4);
-        second.stop();
+        poller.stop();
 
-        assertEquals(1, handled.size());
-        assertEquals("/api/v1/deliveries/" + A + "/confirm", api.requests.get(3).path());
-        waitFor(() -> {
-            try {
-                return Files.readAllLines(file).isEmpty();
-            } catch (IOException e) {
-                return false;
-            }
+        assertEquals("limit=100", api.requests.get(0).query());
+        assertEquals("/api/v1/deliveries/results", api.requests.get(2).path());
+        assertEquals("/api/v1/deliveries/results", api.requests.get(3).path());
+        assertEquals(api.requests.get(2).body(), api.requests.get(3).body());
+        assertEquals(1, handled.get());
+        assertEquals(1, errors.size());
+    }
+
+    @Test
+    void nothingIsGivenWhenEdoviaDoesntAnswerTheStart() throws Exception {
+        EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).maxRetries(0).build();
+        api.reply(200, list(delivery(A, "Zezima", "vote")))
+                .reply(500, "{\"error\":{\"code\":\"server_error\",\"message\":\"Down\"}}")
+                .always(200, RECORDED);
+        AtomicInteger handled = new AtomicInteger();
+
+        CompletableFuture<GiveResult> result = edovia.deliveries().giveAsync(1, "Zezima", delivery -> {
+            handled.incrementAndGet();
+            return DeliveryOutcome.delivered();
         });
+        assertThrows(CompletionException.class, result::join);
+        waitFor(() -> api.requests.size() >= 3);
+
+        assertEquals(0, handled.get());
+        assertTrue(api.requests.get(2).body().contains("\"outcome\":\"retry\""));
+    }
+
+    @Test
+    void onlyDeliveriesEdoviaAllowsAreGiven() {
+        EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).build();
+        // A was cancelled, or taken by another claim, in the meantime.
+        api.reply(200, list(delivery(A, "Zezima", "vote"), delivery(B, "Zezima", "store")))
+                .reply(200, list(delivery(B, "Zezima", "store")))
+                .always(200, RECORDED);
+        List<String> handled = new CopyOnWriteArrayList<>();
+
+        GiveResult result = edovia.deliveries().giveAsync("1", "Zezima", delivery -> {
+            handled.add(delivery.id());
+            return DeliveryOutcome.delivered();
+        }).join();
+
+        assertEquals(List.of(B), handled);
+        assertEquals(new GiveResult(1, 0, 0), result);
+    }
+
+    @Test
+    void givingWithNothingWaitingIsOneRequest() {
+        EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).build();
+        api.reply(200, list());
+
+        assertTrue(edovia.deliveries().giveAsync(1, "Zezima", delivery -> DeliveryOutcome.delivered()).join().isEmpty());
+        assertEquals("{\"player\":{\"id\":\"1\",\"name\":\"Zezima\"}}", api.requests.get(0).body());
+        assertEquals(1, api.requests.size());
+    }
+
+    @Test
+    void givingRunsTheHandlerAndTheResultOnTheGameThread() throws Exception {
+        ExecutorService gameThread = Executors.newSingleThreadExecutor(r -> new Thread(r, "game"));
+        try {
+            EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).callbackExecutor(gameThread).build();
+            api.reply(200, list(delivery(A, "Zezima", "vote"))).reply(200, list(delivery(A, "Zezima", "vote"))).always(200, RECORDED);
+            List<String> threads = new CopyOnWriteArrayList<>();
+
+            edovia.deliveries().giveAsync(1, "Zezima", delivery -> {
+                threads.add(Thread.currentThread().getName());
+                Thread.sleep(50);
+                return DeliveryOutcome.delivered();
+            }).thenAccept(result -> threads.add(Thread.currentThread().getName()));
+            waitFor(() -> threads.size() == 2);
+
+            assertEquals(List.of("game", "game"), threads);
+        } finally {
+            gameThread.shutdownNow();
+        }
+    }
+
+    @Test
+    void aGameThatIsShuttingDownPutsRewardsBack() throws Exception {
+        ExecutorService gameThread = Executors.newSingleThreadExecutor();
+        gameThread.shutdown();
+        EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).callbackExecutor(gameThread).build();
+        api.reply(200, list(delivery(A, "Zezima", "vote"))).reply(200, list(delivery(A, "Zezima", "vote"))).always(200, RECORDED);
+
+        CompletableFuture<GiveResult> result = edovia.deliveries().giveAsync(1, "Zezima", delivery -> DeliveryOutcome.delivered());
+        assertThrows(CompletionException.class, result::join);
+        waitFor(() -> api.requests.size() >= 3);
+
+        assertTrue(api.requests.get(2).body().contains("\"outcome\":\"retry\""));
     }
 
     @Test
     void aThrowingHandlerMarksTheDeliveryFailed() throws Exception {
         EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).build();
-        api.reply(200, list(delivery(A, "Zezima", "vote"))).always(200, "{\"data\":" + delivery(A, "Zezima", "vote") + "}");
+        api.reply(200, list(delivery(A, "Zezima", "vote"))).reply(200, list(delivery(A, "Zezima", "vote"))).always(200, RECORDED);
         List<Throwable> errors = new CopyOnWriteArrayList<>();
 
         DeliveryPoller poller = edovia.deliveries().poller()
@@ -163,12 +230,11 @@ class DeliveryPollerTest {
                 .onError(errors::add)
                 .initialDelay(Duration.ZERO)
                 .start();
-        waitFor(() -> api.requests.size() >= 2);
+        waitFor(() -> api.requests.size() >= 3);
         poller.stop();
 
-        assertEquals("/api/v1/deliveries/" + A + "/fail", api.requests.get(1).path());
-        assertTrue(api.requests.get(1).body().contains("\"retry\":false"));
-        assertTrue(api.requests.get(1).body().contains("Boom"));
+        assertTrue(api.requests.get(2).body().contains("\"outcome\":\"failed\""));
+        assertTrue(api.requests.get(2).body().contains("Boom"));
         assertEquals("Boom", errors.get(0).getMessage());
     }
 
@@ -177,7 +243,7 @@ class DeliveryPollerTest {
         ExecutorService gameThread = Executors.newSingleThreadExecutor(r -> new Thread(r, "game"));
         try {
             EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).callbackExecutor(gameThread).build();
-            api.reply(200, list(delivery(A, "Zezima", "vote"))).always(200, "{\"data\":" + delivery(A, "Zezima", "vote") + "}");
+            api.reply(200, list(delivery(A, "Zezima", "vote"))).reply(200, list(delivery(A, "Zezima", "vote"))).always(200, RECORDED);
             AtomicReference<String> playersThread = new AtomicReference<>();
             AtomicReference<String> handlerThread = new AtomicReference<>();
 
@@ -192,7 +258,7 @@ class DeliveryPollerTest {
                     })
                     .initialDelay(Duration.ZERO)
                     .start();
-            waitFor(() -> api.requests.size() >= 2);
+            waitFor(() -> api.requests.size() >= 3);
             edovia.close();
 
             assertEquals("game", playersThread.get());

@@ -15,7 +15,7 @@ public record DeliveryOutcome(Type type, String reason) {
 
     /** What happened to a delivery. */
     public enum Type {
-        /** The items were given. The poller remembers the ID and confirms it. */
+        /** The items were given. Edovia never hands it out again. */
         DELIVERED,
         /** Not now (the player logged out, or their inventory is full). It goes back to the queue. */
         RETRY_LATER,

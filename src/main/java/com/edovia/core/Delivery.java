@@ -5,11 +5,9 @@ import java.util.List;
 
 /**
  * Something to give a player in game: a reward sent from the dashboard, a vote reward or a store
- * purchase. Claim deliveries with {@link Deliveries#claim(String, String)}, give the items,
- * then {@link Deliveries#confirm(String) confirm} each one.
+ * purchase. Your {@link DeliveryHandler} receives these and gives the items.
  *
- * @param id the delivery's ID (a ULID). It never changes, so you can store it to make sure the
- *     same delivery is never given twice
+ * @param id the delivery's ID (a ULID), which never changes
  * @param playerId the player's ID in your game, or {@code null} if the delivery is addressed by name
  * @param playerName the player's name
  * @param label what it's for, such as {@code Vote reward}; you can show it to the player
@@ -18,7 +16,8 @@ import java.util.List;
  * @param ref where it came from there: the order ID for {@code store} (the same as
  *     {@link PlayerPurchases.Order#id()}), the vote ID for {@code vote}, or {@code null}. Older
  *     Edovia versions always send {@code null}
- * @param status {@code pending}, {@code claimed}, {@code delivered}, {@code failed} or {@code cancelled}
+ * @param status {@code pending}, {@code claimed}, {@code giving}, {@code unconfirmed} (needs
+ *     checking by the team), {@code delivered}, {@code failed} or {@code cancelled}
  * @param attempts how many times it has been claimed
  * @param claimedUntil when the current claim runs out and the delivery goes back to the queue, or
  *     {@code null}
