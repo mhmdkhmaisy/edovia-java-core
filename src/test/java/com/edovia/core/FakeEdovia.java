@@ -15,6 +15,7 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /** A tiny local HTTP server that plays the Edovia API in tests. */
@@ -100,6 +101,7 @@ final class FakeEdovia implements AutoCloseable {
 
     private final HttpServer server;
     private final Deque<Reply> replies = new ArrayDeque<>();
+    private final Map<String, Reply> routes = new ConcurrentHashMap<>();
     private Reply fallback;
     final List<Recorded> requests = new CopyOnWriteArrayList<>();
 
@@ -111,7 +113,7 @@ final class FakeEdovia implements AutoCloseable {
                     exchange.getRequestHeaders(), body, exchange.getRequestURI().getRawQuery()));
             Reply reply;
             synchronized (replies) {
-                reply = replies.isEmpty() ? fallback : replies.poll();
+                reply = replies.isEmpty() ? routes.getOrDefault(exchange.getRequestURI().getPath(), fallback) : replies.poll();
             }
             if (reply == null) {
                 reply = new Reply(500, "{\"error\":{\"code\":\"server_error\",\"message\":\"No reply queued\"}}", Collections.emptyMap());
@@ -135,6 +137,12 @@ final class FakeEdovia implements AutoCloseable {
         synchronized (replies) {
             replies.add(new Reply(status, body, headers));
         }
+        return this;
+    }
+
+    /** Always answers this API path the same way. */
+    FakeEdovia on(String path, int status, String body) {
+        routes.put("/api/v1" + path, new Reply(status, body, Collections.emptyMap()));
         return this;
     }
 

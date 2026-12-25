@@ -78,11 +78,61 @@ Gradle and Maven download the sources and Javadoc jars for your IDE automaticall
 
 ## Usage
 
-Create an API key on your server's **API keys** page in Edovia, with the "Report online status and player count" ability. Keep it in your server config or an environment variable. **Never put it in your client or launcher.**
+Create an API key on your server's **API keys** page in Edovia, and give it the abilities named below. Keep it in your server config or an environment variable. **Never put it in your client or launcher.**
+
+### Connect your game server
+
+This is all most servers need:
+
+```java
+import com.edovia.core.DeliveryItem;
+import com.edovia.core.EdoviaGame;
+
+// Once, after your server has finished loading:
+EdoviaGame edovia = EdoviaGame.start(System.getenv("EDOVIA_SERVER_KEY"), (player, reward) -> {
+    for (DeliveryItem item : reward.items()) {
+        giveItem(player, item.idAsInt(), item.amount());   // your own code that adds an item
+    }
+    return true;    // false if they have no room: it's tried again later
+});
+
+edovia.login(name);     // in your login code
+edovia.logout(name);    // in your logout code
+edovia.tick();          // in your game loop, every tick
+edovia.close();         // when the server shuts down
+```
+
+That covers your online status and player count, who is online, and handing out store purchases, vote rewards and rewards from your team. The key needs the "Report online status and player count", "Report player logins, logouts and who is online" and "Collect and confirm rewards to hand out in game" abilities.
+
+Everything that talks to Edovia runs in the background. `tick()` only runs your reward code, because changing an inventory from another thread can lose or duplicate items. If your base has its own way to run code on the game thread, pass it as the `callbackExecutor` and leave `tick()` out:
+
+```java
+EdoviaGame.start(EdoviaClient.builder().serverKey(key).callbackExecutor(yourExecutor), rewards);
+```
+
+Optional extras:
+
+```java
+edovia.maxPlayers(2000).version("1.4.2");    // shown with your status
+edovia.maintenance(true);                    // at any time
+
+// Give one player what's waiting right now, at a reward chest or an NPC. The result arrives in tick().
+edovia.check(name).thenAccept(result -> {
+    if (result.isEmpty()) {
+        // tell the player nothing is waiting
+    }
+});
+
+edovia.client().votes();                     // votes, donations, the store and everything else
+```
+
+Rewards only go to players who are online, and each is given at most once. If your code throws, the reward is marked failed for your team to look at.
+
+The rest of this page is for doing the same steps yourself.
 
 ### Report status automatically
 
-This is all most servers need. Add it once at startup:
+Only the online status, with nothing else:
 
 ```java
 import com.edovia.core.EdoviaClient;

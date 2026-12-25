@@ -42,6 +42,8 @@ import java.util.regex.Pattern;
  * edovia.close();
  * }</pre>
  *
+ * <p>For a game server, {@link EdoviaGame} does all of this for you.
+ *
  * <h2>Blocking and async calls</h2>
  *
  * Every call has a blocking form, such as {@link #heartbeat(int)}, and an async form that returns a
@@ -683,13 +685,22 @@ public final class EdoviaClient implements AutoCloseable {
          * @return the client
          */
         public EdoviaClient build() {
+            return build(null);
+        }
+
+        boolean hasCallbackExecutor() {
+            return callbackExecutor != null;
+        }
+
+        /** Builds with this callback executor when none was set. */
+        EdoviaClient build(Executor fallbackExecutor) {
             String root = baseUrl.replaceAll("/+$", "");
             if (!root.endsWith("/api/v1")) {
                 root = root + "/api/v1";
             }
             String userAgent = "edovia-java-core/" + VERSION + " (Java " + Compat.javaVersion() + ")";
             return new EdoviaClient(new Transport(connectionFactory, root, serverKey, timeout, maxRetries,
-                    retryBackoff, maxRetryAfter, userAgent), callbackExecutor);
+                    retryBackoff, maxRetryAfter, userAgent), callbackExecutor != null ? callbackExecutor : fallbackExecutor);
         }
     }
 }

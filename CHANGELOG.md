@@ -9,6 +9,7 @@ All notable changes to edovia-java-core are recorded here. The format follows [K
 Runs on Java 8 and newer (was 17). Works with Edovia API v1, like 0.8.0.
 
 ### Added
+- `EdoviaGame`: connects a game server with a few lines. Start it with your key and the code that gives a reward, then call `login`, `logout`, `tick` and `close`. It keeps the online list, sends heartbeats, hands out rewards on the game thread and repairs the online list after a crash or a lost connection. `check(name)` gives one player their rewards now, and `client()` has everything else.
 - Java 8 to 16 support, with the same jar for every version. Launcher manifests are verified on Java 8 to 14 too, which have no Ed25519 of their own.
 - `EdoviaClient.Builder.connectionFactory(...)` and `new ClientInstaller(folder, connectionFactory)`: open connections your own way, for a proxy or your own TLS settings.
 
