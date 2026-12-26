@@ -1,7 +1,8 @@
 /**
  * The Edovia Java client.
  *
- * <p>Start with {@link com.edovia.core.EdoviaClient}:
+ * <p>In a game server, start with {@link com.edovia.core.EdoviaGame}: it reports your status and players
+ * and hands out rewards with a few lines of code. For single calls, use {@link com.edovia.core.EdoviaClient}:
  *
  * <pre>{@code
  * EdoviaClient edovia = EdoviaClient.create(System.getenv("EDOVIA_SERVER_KEY"));

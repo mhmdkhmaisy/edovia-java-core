@@ -1,6 +1,7 @@
 package com.edovia.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -94,12 +95,12 @@ public final class Purchases {
                         rows.add(new TopDonor(EdoviaClient.string(row, "name"), toMoney(row.get("spent")),
                                 EdoviaClient.intOr(row, "orders", 0)));
                     }
-                    return List.copyOf(rows);
+                    return Collections.unmodifiableList(rows);
                 }));
     }
 
     static Money toMoney(Object value) {
-        Map<?, ?> map = value instanceof Map ? (Map<?, ?>) value : Map.of();
+        Map<?, ?> map = value instanceof Map ? (Map<?, ?>) value : Collections.emptyMap();
         Object amount = map.get("amount");
         String currency = EdoviaClient.string(map, "currency");
         return new Money(currency == null ? "USD" : currency, amount instanceof Number ? ((Number) amount).longValue() : 0,

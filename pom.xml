@@ -6,7 +6,7 @@
 
     <groupId>com.edovia</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>0.8.0</version>
+    <version>0.9.0</version>
     <packaging>jar</packaging>
 
     <name>Edovia Java Core</name>
@@ -26,10 +26,13 @@
     </scm>
 
     <properties>
-        <maven.compiler.release>17</maven.compiler.release>
+        <maven.compiler.release>8</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <junit.version>5.11.4</junit.version>
+        <!-- The Java the tests run on. Building needs Java 17 or newer, so test on Java 8 with
+             ./mvnw verify -Dtest.jvm=/path/to/java8/bin/java -->
+        <test.jvm>${java.home}/bin/java</test.jvm>
     </properties>
 
     <!-- No runtime dependencies on purpose: the jar can be dropped into any server's lib folder. -->
@@ -38,6 +41,13 @@
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Signs test manifests on Java versions without Ed25519, and checks our own Ed25519. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>1.80</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -57,6 +67,8 @@
                 <configuration>
                     <compilerArgs>
                         <arg>-Xlint:all</arg>
+                        <!-- Newer JDKs warn that they will stop building for Java 8 one day. -->
+                        <arg>-Xlint:-options</arg>
                     </compilerArgs>
                 </configuration>
             </plugin>
@@ -64,6 +76,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
+                <configuration>
+                    <jvm>${test.jvm}</jvm>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

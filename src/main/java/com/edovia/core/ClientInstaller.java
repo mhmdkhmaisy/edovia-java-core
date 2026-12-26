@@ -1,24 +1,25 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
+import com.edovia.core.internal.Connections;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,7 @@ import java.util.function.Consumer;
  * players' own files in the folder are left alone.
  *
  * <pre>{@code
- * ClientInstaller installer = new ClientInstaller(Path.of(System.getProperty("user.home"), ".aragon", "main"));
+ * ClientInstaller installer = new ClientInstaller(Paths.get(System.getProperty("user.home"), ".aragon", "main"));
  * if (!installer.isUpToDate(manifest)) {
  *     installer.install(manifest, p -> SwingUtilities.invokeLater(() -> bar.setValue((int) (p.fraction() * 100))));
  * }
@@ -49,9 +50,12 @@ public final class ClientInstaller {
     private static final String STATE_DIR = ".edovia";
     private static final String STATE_FILE = "installed.properties";
     private static final int BUFFER = 64 * 1024;
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
+    /** The longest a download may stall, not the longest it may take. */
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(60);
 
     private final Path folder;
-    private final HttpClient http;
+    private final Connections connections;
     private boolean verifyAll;
     private Path javaHome;
 
@@ -61,23 +65,22 @@ public final class ClientInstaller {
      * @param folder where the client lives; one folder per client
      */
     public ClientInstaller(Path folder) {
-        this(folder, HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(15))
-                // Files may sit behind a CDN that redirects. No credentials are sent and every
-                // file is checked against the signed hash, so following redirects is safe here.
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build());
+        this(folder, new Connections(null));
     }
 
     /**
-     * Creates an installer with your own HTTP client, for example to set a proxy.
+     * Creates an installer that opens connections your own way, for example through a proxy.
      *
      * @param folder where the client lives
-     * @param http the HTTP client for downloads
+     * @param connectionFactory opens each connection
      */
-    public ClientInstaller(Path folder, HttpClient http) {
+    public ClientInstaller(Path folder, ConnectionFactory connectionFactory) {
+        this(folder, new Connections(Objects.requireNonNull(connectionFactory, "connectionFactory")));
+    }
+
+    private ClientInstaller(Path folder, Connections connections) {
         this.folder = Objects.requireNonNull(folder, "folder").toAbsolutePath().normalize();
-        this.http = Objects.requireNonNull(http, "http");
+        this.connections = connections;
     }
 
     /**
@@ -205,7 +208,7 @@ public final class ClientInstaller {
      */
     public List<String> launchCommand(ClientManifest manifest) {
         List<String> command = new ArrayList<>();
-        command.add(javaExecutable(javaHome != null ? javaHome : Path.of(System.getProperty("java.home"))));
+        command.add(javaExecutable(javaHome != null ? javaHome : Paths.get(System.getProperty("java.home"))));
         for (String arg : manifest.javaArgs()) {
             if (!ClientPaths.isAllowedJavaArg(arg)) {
                 throw new EdoviaManifestException("Java option not allowed: " + arg);
@@ -266,31 +269,45 @@ public final class ClientInstaller {
     }
 
     private void fetch(ManifestFile file, Path part, java.util.function.LongConsumer progress) throws IOException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(file.url()))
-                .timeout(Duration.ofMinutes(30))
-                .header("User-Agent", "edovia-java-core/" + EdoviaClient.version())
-                .GET().build();
-        HttpResponse<InputStream> response;
+        checkInterrupted();
+        // Files may sit behind a CDN that redirects. No credentials are sent and every file is
+        // checked against the signed hash, so following redirects is safe here.
+        HttpURLConnection connection = connections.get(URI.create(file.url()), CONNECT_TIMEOUT, READ_TIMEOUT,
+                "edovia-java-core/" + EdoviaClient.version());
+        boolean complete = false;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted", e);
-        }
-        if (response.statusCode() != 200) {
-            response.body().close();
-            if (response.statusCode() == 403) {
+            int status = connection.getResponseCode();
+            if (status == 403) {
                 throw new EdoviaException("The download link for " + file.path() + " expired. Fetch a new manifest.");
             }
-            throw new IOException("HTTP " + response.statusCode() + " downloading " + file.path());
+            if (status != 200) {
+                throw new IOException("HTTP " + status + " downloading " + file.path());
+            }
+            save(file, connection, part, progress);
+            complete = true;
+        } finally {
+            if (!complete) {
+                // Don't wait for the rest of a download that is no use.
+                connection.disconnect();
+            }
         }
+    }
 
+    private static void checkInterrupted() throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IOException("Interrupted");
+        }
+    }
+
+    private static void save(ManifestFile file, HttpURLConnection connection, Path part,
+                             java.util.function.LongConsumer progress) throws IOException {
         MessageDigest digest = newDigest();
         long written = 0;
-        try (InputStream in = response.body(); OutputStream out = Files.newOutputStream(part)) {
+        try (InputStream in = connection.getInputStream(); OutputStream out = Files.newOutputStream(part)) {
             byte[] buffer = new byte[BUFFER];
             int read;
             while ((read = in.read(buffer)) != -1) {
+                checkInterrupted();
                 written += read;
                 if (written > file.size()) {
                     throw new EdoviaManifestException(file.path() + " is bigger than the manifest says");
@@ -299,12 +316,13 @@ public final class ClientInstaller {
                 out.write(buffer, 0, read);
                 progress.accept(written);
             }
+            Connections.checkComplete(connection, written);
         } catch (EdoviaManifestException e) {
             Files.deleteIfExists(part);
             throw e;
         }
 
-        String hash = HexFormat.of().formatHex(digest.digest());
+        String hash = Compat.hex(digest.digest());
         if (written != file.size() || !hash.equals(file.sha256())) {
             Files.deleteIfExists(part);
             throw new EdoviaManifestException(file.path() + " doesn't match its signed SHA-256. It was not installed.");
@@ -384,7 +402,7 @@ public final class ClientInstaller {
                 digest.update(buffer, 0, read);
             }
         }
-        return HexFormat.of().formatHex(digest.digest());
+        return Compat.hex(digest.digest());
     }
 
     private static MessageDigest newDigest() {

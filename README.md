@@ -6,7 +6,7 @@ The Java client library for the [Edovia](https://github.com/mhmdkhmaisy/edovia-a
 
 Add it to your game server (an RSPS, a Minecraft plugin, or any Java server) to connect it to Edovia. It reports your server's status and players, hands out rewards (store purchases, vote rewards and rewards your team sends), reads votes and donations for `::vote` commands and donator ranks, lists the store in game, and has everything a launcher needs.
 
-- **Java 17 or newer.**
+- **Java 8 or newer.** One jar for every version, tested on Java 8, 11, 17, 21 and 25. On Java 8, use a recent update: old ones miss security fixes and newer website certificates.
 - **No dependencies.** It's one small jar, so it never clashes with the libraries your server already uses.
 - **Never blocks your game loop.** Heartbeats and rewards run on background threads, every call has an async version, and results can arrive straight on your game thread.
 - **Retries for you.** Network errors, timeouts, server errors and short rate limits are retried with backoff.
@@ -40,7 +40,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.8.0")
+    implementation("com.github.mhmdkhmaisy:edovia-java-core:v0.9.0")
 }
 ```
 
@@ -53,7 +53,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.8.0'
+    implementation 'com.github.mhmdkhmaisy:edovia-java-core:v0.9.0'
 }
 ```
 
@@ -70,7 +70,7 @@ dependencies {
 <dependency>
     <groupId>com.github.mhmdkhmaisy</groupId>
     <artifactId>edovia-java-core</artifactId>
-    <version>v0.8.0</version>
+    <version>v0.9.0</version>
 </dependency>
 ```
 
@@ -78,11 +78,61 @@ Gradle and Maven download the sources and Javadoc jars for your IDE automaticall
 
 ## Usage
 
-Create an API key on your server's **API keys** page in Edovia, with the "Report online status and player count" ability. Keep it in your server config or an environment variable. **Never put it in your client or launcher.**
+Create an API key on your server's **API keys** page in Edovia, and give it the abilities named below. Keep it in your server config or an environment variable. **Never put it in your client or launcher.**
+
+### Connect your game server
+
+This is all most servers need:
+
+```java
+import com.edovia.core.DeliveryItem;
+import com.edovia.core.EdoviaGame;
+
+// Once, after your server has finished loading:
+EdoviaGame edovia = EdoviaGame.start(System.getenv("EDOVIA_SERVER_KEY"), (player, reward) -> {
+    for (DeliveryItem item : reward.items()) {
+        giveItem(player, item.idAsInt(), item.amount());   // your own code that adds an item
+    }
+    return true;    // false if they have no room: it's tried again later
+});
+
+edovia.login(name);     // in your login code
+edovia.logout(name);    // in your logout code
+edovia.tick();          // in your game loop, every tick
+edovia.close();         // when the server shuts down
+```
+
+That covers your online status and player count, who is online, and handing out store purchases, vote rewards and rewards from your team. The key needs the "Report online status and player count", "Report player logins, logouts and who is online" and "Collect and confirm rewards to hand out in game" abilities.
+
+Everything that talks to Edovia runs in the background. `tick()` only runs your reward code, because changing an inventory from another thread can lose or duplicate items. If your base has its own way to run code on the game thread, pass it as the `callbackExecutor` and leave `tick()` out:
+
+```java
+EdoviaGame.start(EdoviaClient.builder().serverKey(key).callbackExecutor(yourExecutor), rewards);
+```
+
+Optional extras:
+
+```java
+edovia.maxPlayers(2000).version("1.4.2");    // shown with your status
+edovia.maintenance(true);                    // at any time
+
+// Give one player what's waiting right now, at a reward chest or an NPC. The result arrives in tick().
+edovia.check(name).thenAccept(result -> {
+    if (result.isEmpty()) {
+        // tell the player nothing is waiting
+    }
+});
+
+edovia.client().votes();                     // votes, donations, the store and everything else
+```
+
+Rewards only go to players who are online, and each is given at most once. If your code throws, the reward is marked failed for your team to look at.
+
+The rest of this page is for doing the same steps yourself.
 
 ### Report status automatically
 
-This is all most servers need. Add it once at startup:
+Only the online status, with nothing else:
 
 ```java
 import com.edovia.core.EdoviaClient;
@@ -158,7 +208,7 @@ edovia.players().logoutAsync(player.getId(), player.getName());
 // After a restart, or every few minutes, send everyone online. Anyone not in the list is logged out:
 edovia.players().syncAsync(world.getPlayers().stream()
         .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
-        .toList());
+        .collect(Collectors.toList()));
 ```
 
 ### Hand out rewards
@@ -174,7 +224,7 @@ EdoviaClient edovia = EdoviaClient.builder()
 DeliveryPoller poller = edovia.deliveries().poller()
         .onlinePlayers(() -> World.getPlayers().stream()
                 .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
-                .toList())
+                .collect(Collectors.toList()))
         .handler(delivery -> {
             Player player = World.findPlayer(delivery.playerName());
             if (player == null) {
@@ -330,9 +380,22 @@ EdoviaClient edovia = EdoviaClient.builder()
 
 Without `callbackExecutor`, async results arrive on an HTTP thread. Blocking calls ignore it, so they're safe from any thread.
 
+Need a proxy, or your own trusted certificates? Open the connections yourself with `connectionFactory`. `ClientInstaller` takes one too.
+
+```java
+Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("10.0.0.5", 3128));
+
+EdoviaClient edovia = EdoviaClient.builder()
+        .serverKey(System.getenv("EDOVIA_SERVER_KEY"))
+        .connectionFactory(url -> (HttpURLConnection) url.openConnection(proxy))
+        .build();
+```
+
+Certificates are always checked. If other code in your server switches the checks off for all of Java, as some older bases do with `HttpsURLConnection.setDefaultHostnameVerifier`, calls to Edovia still check them.
+
 ### Logging
 
-The library logs through Java's built-in `System.Logger`, under the name `com.edovia.core`. Failed heartbeats and deliveries are warnings (unless you set your own `onError`), and retries are debug messages. It never logs your API key. SLF4J and Log4j can pick these up with their `System.Logger` bridges.
+The library logs under the name `com.edovia.core`, through `System.Logger` on Java 9 and newer and `java.util.logging` on Java 8. Failed heartbeats and deliveries are warnings (unless you set your own `onError`), and retries are debug messages. It never logs your API key. SLF4J and Log4j can pick these up with their bridges for either one.
 
 ## Javadoc
 
@@ -349,7 +412,13 @@ Every public class and method is documented. You get the docs:
 ./mvnw install     # also install into your local Maven repository (~/.m2)
 ```
 
-Use `mvnw.cmd` on Windows. The wrapper downloads the right Maven version, so you only need a JDK (17+).
+Use `mvnw.cmd` on Windows. The wrapper downloads the right Maven version, so you only need a JDK (17+). The jar it builds runs on Java 8 and newer.
+
+The tests run on the JDK you build with. To run them on another Java, such as 8, point `test.jvm` at it:
+
+```bash
+./mvnw verify -Dtest.jvm=/path/to/java8/bin/java
+```
 
 ## Releasing
 

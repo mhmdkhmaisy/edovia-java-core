@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -128,7 +129,7 @@ class EdoviaClientTest {
 
         EdoviaApiException e = assertThrows(EdoviaApiException.class,
                 () -> api.client().serverKey(FakeEdovia.KEY).build().heartbeat(1));
-        assertEquals(Map.of("online_players", List.of("Too many.")), e.details());
+        assertEquals(FakeEdovia.map("online_players", Arrays.asList("Too many.")), e.details());
     }
 
     @Test
@@ -155,7 +156,7 @@ class EdoviaClientTest {
 
     @Test
     void shortRateLimitsAreWaitedOut() {
-        api.reply(429, "{\"error\":{\"code\":\"rate_limited\",\"message\":\"Too many requests.\"}}", Map.of("Retry-After", "0"))
+        api.reply(429, "{\"error\":{\"code\":\"rate_limited\",\"message\":\"Too many requests.\"}}", FakeEdovia.map("Retry-After", "0"))
                 .reply(200, "{\"data\":" + FakeEdovia.STATUS_JSON + "}");
 
         api.client().serverKey(FakeEdovia.KEY).build().heartbeat(1);
@@ -164,7 +165,7 @@ class EdoviaClientTest {
 
     @Test
     void longRateLimitsAreThrownWithRetryAfter() {
-        api.reply(429, "{\"error\":{\"code\":\"rate_limited\",\"message\":\"Too many requests.\"}}", Map.of("Retry-After", "45"));
+        api.reply(429, "{\"error\":{\"code\":\"rate_limited\",\"message\":\"Too many requests.\"}}", FakeEdovia.map("Retry-After", "45"));
 
         EdoviaRateLimitException e = assertThrows(EdoviaRateLimitException.class,
                 () -> api.client().serverKey(FakeEdovia.KEY).build().heartbeat(1));
@@ -223,7 +224,7 @@ class EdoviaClientTest {
     void heartbeatValuesAreChecked() {
         assertThrows(IllegalArgumentException.class, () -> Heartbeat.of(-1));
         assertThrows(IllegalArgumentException.class, () -> Heartbeat.of(1).withMaxPlayers(Heartbeat.MAX_PLAYERS_LIMIT + 1));
-        assertThrows(IllegalArgumentException.class, () -> Heartbeat.of(1).withVersion("x".repeat(51)));
+        assertThrows(IllegalArgumentException.class, () -> Heartbeat.of(1).withVersion(FakeEdovia.repeat("x", 51)));
         assertEquals(Heartbeat.of(3).withMaintenance(true), Heartbeat.of(3).withMaintenance(true));
     }
 

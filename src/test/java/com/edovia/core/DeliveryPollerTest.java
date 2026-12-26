@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -72,7 +74,7 @@ class DeliveryPollerTest {
         List<Delivery> handled = new CopyOnWriteArrayList<>();
 
         DeliveryPoller poller = edovia.deliveries().poller()
-                .onlinePlayers(() -> List.of(OnlinePlayer.of(1, "Zezima"), OnlinePlayer.named("Woox")))
+                .onlinePlayers(() -> Arrays.asList(OnlinePlayer.of(1, "Zezima"), OnlinePlayer.named("Woox")))
                 .handler(delivery -> {
                     handled.add(delivery);
                     switch (delivery.playerName()) {
@@ -167,7 +169,7 @@ class DeliveryPollerTest {
             return DeliveryOutcome.delivered();
         }).join();
 
-        assertEquals(List.of(B), handled);
+        assertEquals(Arrays.asList(B), handled);
         assertEquals(new GiveResult(1, 0, 0), result);
     }
 
@@ -196,7 +198,7 @@ class DeliveryPollerTest {
             }).thenAccept(result -> threads.add(Thread.currentThread().getName()));
             waitFor(() -> threads.size() == 2);
 
-            assertEquals(List.of("game", "game"), threads);
+            assertEquals(Arrays.asList("game", "game"), threads);
         } finally {
             gameThread.shutdownNow();
         }
@@ -250,7 +252,7 @@ class DeliveryPollerTest {
             DeliveryPoller poller = edovia.deliveries().poller()
                     .onlinePlayers(() -> {
                         playersThread.set(Thread.currentThread().getName());
-                        return List.of(OnlinePlayer.named("Zezima"));
+                        return Arrays.asList(OnlinePlayer.named("Zezima"));
                     })
                     .handler(delivery -> {
                         handlerThread.set(Thread.currentThread().getName());
@@ -273,7 +275,7 @@ class DeliveryPollerTest {
     void noOneOnlineMeansNoRequest() throws Exception {
         EdoviaClient edovia = api.client().serverKey(FakeEdovia.KEY).build();
         DeliveryPoller poller = edovia.deliveries().poller()
-                .onlinePlayers(List::of)
+                .onlinePlayers(Collections::emptyList)
                 .handler(delivery -> DeliveryOutcome.delivered())
                 .initialDelay(Duration.ZERO)
                 .start();
@@ -303,14 +305,14 @@ class DeliveryPollerTest {
                 .reply(200, list());
 
         assertEquals(1, edovia.deliveries().claim("1", "Zezima").size());
-        edovia.deliveries().claimFor(List.of(OnlinePlayer.named("Zezima")));
+        edovia.deliveries().claimFor(Arrays.asList(OnlinePlayer.named("Zezima")));
 
         String first = api.requests.get(0).header("Idempotency-Key");
         assertNotNull(first);
         assertTrue(first.startsWith("claim-"));
         assertEquals(first, api.requests.get(1).header("Idempotency-Key"));
         assertNotEquals(first, api.requests.get(2).header("Idempotency-Key"));
-        assertTrue(edovia.deliveries().claimFor(List.of()).isEmpty());
+        assertTrue(edovia.deliveries().claimFor(Collections.emptyList()).isEmpty());
         assertEquals(3, api.requests.size());
     }
 }

@@ -1,5 +1,7 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Log;
+
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
@@ -38,8 +40,6 @@ public final class HeartbeatTask {
 
     /** The shortest interval allowed, to stay well inside the API's rate limit. */
     public static final Duration MIN_INTERVAL = Duration.ofSeconds(10);
-
-    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
 
     private final EdoviaClient client;
     private final Supplier<Heartbeat> source;
@@ -167,7 +167,7 @@ public final class HeartbeatTask {
         public Builder every(Duration interval) {
             Objects.requireNonNull(interval, "interval");
             if (interval.compareTo(MIN_INTERVAL) < 0) {
-                throw new IllegalArgumentException("The heartbeat interval must be at least " + MIN_INTERVAL.toSeconds() + " seconds");
+                throw new IllegalArgumentException("The heartbeat interval must be at least " + MIN_INTERVAL.getSeconds() + " seconds");
             }
             this.interval = interval;
             return this;
@@ -175,7 +175,7 @@ public final class HeartbeatTask {
 
         /**
          * Sets what to do when a heartbeat fails. By default the error is logged through
-         * {@link System.Logger} as a warning. The task keeps running either way.
+         * the {@code com.edovia.core} logger as a warning. The task keeps running either way.
          *
          * @param onError receives the error, usually an {@link EdoviaException}
          * @return this builder
@@ -215,6 +215,6 @@ public final class HeartbeatTask {
     }
 
     private static void logFailure(Throwable error) {
-        LOGGER.log(System.Logger.Level.WARNING, "Edovia heartbeat failed: " + error.getMessage());
+        Log.warn("Edovia heartbeat failed: " + error.getMessage());
     }
 }

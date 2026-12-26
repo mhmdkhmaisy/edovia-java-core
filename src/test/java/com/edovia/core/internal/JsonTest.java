@@ -29,7 +29,7 @@ class JsonTest {
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("name", "Tab\tQuote\" \u0001");
         value.put("count", 3);
-        value.put("list", List.of(1L, "two"));
+        value.put("list", Arrays.asList(1L, "two"));
         value.put("none", null);
 
         String json = Json.write(value);

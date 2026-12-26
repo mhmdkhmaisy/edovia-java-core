@@ -4,11 +4,11 @@ import java.util.Objects;
 
 /**
  * A player in the list sent to {@link Players#sync(java.util.Collection)}.
- *
- * @param id your game's permanent ID for the player, or {@code null} to identify them by name
- * @param name the player's name, from 1 to 64 characters
  */
-public record OnlinePlayer(String id, String name) {
+public final class OnlinePlayer {
+
+    private final String id;
+    private final String name;
 
     /**
      * Checks the values.
@@ -17,8 +17,28 @@ public record OnlinePlayer(String id, String name) {
      * @param name the player's name
      * @throws IllegalArgumentException if the ID or name breaks the API's limits
      */
-    public OnlinePlayer {
+    public OnlinePlayer(String id, String name) {
         Players.checkPlayer(id, name);
+        this.id = id;
+        this.name = name;
+    }
+
+    /**
+     * Returns your game's permanent ID for the player, or {@code null} to identify them by name.
+     *
+     * @return your game's permanent ID for the player
+     */
+    public String id() {
+        return id;
+    }
+
+    /**
+     * Returns the player's name, from 1 to 64 characters.
+     *
+     * @return the player's name
+     */
+    public String name() {
+        return name;
     }
 
     /**
@@ -51,5 +71,28 @@ public record OnlinePlayer(String id, String name) {
      */
     public static OnlinePlayer named(String name) {
         return new OnlinePlayer(null, name);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof OnlinePlayer)) {
+            return false;
+        }
+        OnlinePlayer other = (OnlinePlayer) o;
+        return Objects.equals(id, other.id)
+                && Objects.equals(name, other.name);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, name);
+    }
+
+    @Override
+    public String toString() {
+        return "OnlinePlayer[id=" + id + ", name=" + name + "]";
     }
 }

@@ -1,5 +1,7 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Log;
+
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -29,7 +31,7 @@ import java.util.function.Supplier;
  * DeliveryPoller poller = edovia.deliveries().poller()
  *         .onlinePlayers(() -> World.getPlayers().stream()
  *                 .map(p -> OnlinePlayer.of(p.getId(), p.getName()))
- *                 .toList())
+ *                 .collect(Collectors.toList()))
  *         .handler(delivery -> {
  *             Player player = World.findPlayer(delivery.playerName());
  *             if (player == null) {
@@ -61,8 +63,6 @@ public final class DeliveryPoller {
 
     /** The shortest interval allowed, to stay well inside the API's rate limit. */
     public static final Duration MIN_INTERVAL = Duration.ofSeconds(10);
-
-    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
 
     /** Claims in a row when each one comes back full, before waiting for the next interval. */
     private static final int MAX_ROUNDS = 5;
@@ -283,7 +283,7 @@ public final class DeliveryPoller {
         public Builder every(Duration interval) {
             Objects.requireNonNull(interval, "interval");
             if (interval.compareTo(MIN_INTERVAL) < 0) {
-                throw new IllegalArgumentException("The poll interval must be at least " + MIN_INTERVAL.toSeconds() + " seconds");
+                throw new IllegalArgumentException("The poll interval must be at least " + MIN_INTERVAL.getSeconds() + " seconds");
             }
             this.interval = interval;
             return this;
@@ -307,7 +307,7 @@ public final class DeliveryPoller {
 
         /**
          * Sets what to do when a poll or a handler fails. By default the error is
-         * logged through {@link System.Logger} as a warning. The poller keeps going either way.
+         * logged as a warning. The poller keeps going either way.
          *
          * @param onError receives the error
          * @return this builder
@@ -339,7 +339,7 @@ public final class DeliveryPoller {
         }
 
         private static void logFailure(Throwable error) {
-            LOGGER.log(System.Logger.Level.WARNING, "Edovia deliveries: " + error.getMessage());
+            Log.warn("Edovia deliveries: " + error.getMessage());
         }
     }
 }

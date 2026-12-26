@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -74,7 +75,7 @@ class PlayersAndDeliveriesTest {
     void syncSendsEveryoneOnline() {
         api.reply(200, "{\"data\":{\"online\":2,\"logged_in\":1,\"logged_out\":3}}");
 
-        SyncResult result = edovia.players().sync(List.of(OnlinePlayer.of(1, "Zezima"), OnlinePlayer.named("Woox")));
+        SyncResult result = edovia.players().sync(Arrays.asList(OnlinePlayer.of(1, "Zezima"), OnlinePlayer.named("Woox")));
 
         FakeEdovia.Recorded request = api.requests.get(0);
         assertEquals("PUT", request.method());
@@ -87,7 +88,7 @@ class PlayersAndDeliveriesTest {
     void badPlayersFailBeforeAnyRequest() {
         assertThrows(IllegalArgumentException.class, () -> edovia.players().login("has space", "Zezima"));
         assertThrows(IllegalArgumentException.class, () -> edovia.players().login(null, " "));
-        assertThrows(IllegalArgumentException.class, () -> edovia.players().login(null, "x".repeat(65)));
+        assertThrows(IllegalArgumentException.class, () -> edovia.players().login(null, FakeEdovia.repeat("x", 65)));
         assertThrows(IllegalArgumentException.class, () -> edovia.players().login(null, "bad\nname"));
         assertThrows(IllegalArgumentException.class, () -> OnlinePlayer.named(null));
         assertThrows(IllegalStateException.class, () -> api.client().build().players().login(1, "Zezima"));
@@ -110,7 +111,7 @@ class PlayersAndDeliveriesTest {
         assertEquals("Zezima", delivery.playerName());
         assertEquals("Vote reward", delivery.label());
         assertEquals("vote", delivery.source());
-        assertEquals(List.of(new DeliveryItem("995", 250000), new DeliveryItem("4151", 1)), delivery.items());
+        assertEquals(Arrays.asList(new DeliveryItem("995", 250000), new DeliveryItem("4151", 1)), delivery.items());
         assertEquals(995, delivery.items().get(0).idAsInt());
         assertEquals(Instant.parse("2026-12-14T18:10:00Z"), delivery.claimedUntil());
         assertNull(delivery.deliveredAt());
@@ -174,7 +175,7 @@ class PlayersAndDeliveriesTest {
     void badDeliveryIdsFailBeforeAnyRequest() {
         assertThrows(IllegalArgumentException.class, () -> edovia.deliveries().confirm("../server"));
         assertThrows(IllegalArgumentException.class, () -> edovia.deliveries().fail(null, null, false));
-        assertThrows(IllegalArgumentException.class, () -> edovia.deliveries().fail(DELIVERY_ID, "x".repeat(256), false));
+        assertThrows(IllegalArgumentException.class, () -> edovia.deliveries().fail(DELIVERY_ID, FakeEdovia.repeat("x", 256), false));
         assertTrue(api.requests.isEmpty());
     }
 }

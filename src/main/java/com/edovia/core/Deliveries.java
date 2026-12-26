@@ -1,5 +1,8 @@
 package com.edovia.core;
 
+import com.edovia.core.internal.Compat;
+import com.edovia.core.internal.Log;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -56,8 +59,6 @@ public final class Deliveries {
     /** The most players one {@link #claimFor(Collection)} takes. */
     public static final int MAX_PLAYERS = 1000;
 
-    private static final System.Logger LOGGER = System.getLogger("com.edovia.core");
-
     private static final Pattern DELIVERY_ID = Pattern.compile("[0-9A-Za-z]{26}");
 
     private final EdoviaClient client;
@@ -102,7 +103,7 @@ public final class Deliveries {
     public CompletableFuture<List<Delivery>> claimAsync(String id, String name) {
         Players.checkPlayer(id, name);
         client.requireKey();
-        return client.callback(claimRequest("/deliveries/claim", Map.of("player", Players.body(id, name))));
+        return client.callback(claimRequest("/deliveries/claim", Collections.singletonMap("player", Players.body(id, name))));
     }
 
     /**
@@ -171,7 +172,7 @@ public final class Deliveries {
         Map<String, Object> body = playersBody(players);
         client.requireKey();
         if (players.isEmpty()) {
-            return client.callback(CompletableFuture.completedFuture(List.of()));
+            return client.callback(CompletableFuture.completedFuture(Collections.emptyList()));
         }
         return client.callback(claimRequest("/deliveries/claim", body));
     }
@@ -218,11 +219,11 @@ public final class Deliveries {
         Objects.requireNonNull(handler, "handler");
         client.requireKey();
         CompletableFuture<GiveResult> done = new CompletableFuture<>();
-        handout("/deliveries/claim", Map.of("player", Players.body(id, name)))
+        handout("/deliveries/claim", Collections.singletonMap("player", Players.body(id, name)))
                 .thenCompose(handout -> handout.start().thenAccept(allowed -> giveThenReport(handout, allowed, handler, done)))
                 .whenComplete((ignored, error) -> {
                     if (error != null) {
-                        client.callback(CompletableFuture.<GiveResult>failedFuture(unwrap(error)))
+                        client.callback(Compat.<GiveResult>failedFuture(unwrap(error)))
                                 .whenComplete((none, failure) -> done.completeExceptionally(failure));
                     }
                 });
@@ -267,7 +268,7 @@ public final class Deliveries {
     }
 
     private static void logFailure(Throwable error) {
-        LOGGER.log(System.Logger.Level.WARNING, "Edovia deliveries: " + unwrap(error).getMessage());
+        Log.warn("Edovia deliveries: " + unwrap(error).getMessage());
     }
 
     static Throwable unwrap(Throwable error) {
@@ -284,7 +285,7 @@ public final class Deliveries {
     private CompletableFuture<Handout> handout(String path, Object body) {
         // One key per claim, the same on its retries: a retried claim gets the same deliveries back.
         String key = "claim-" + UUID.randomUUID();
-        return client.transport().request("POST", path, body, true, Map.of("Idempotency-Key", key))
+        return client.transport().request("POST", path, body, true, Collections.singletonMap("Idempotency-Key", key))
                 .thenApply(data -> new Handout(client, key, toList(data)));
     }
 
@@ -301,7 +302,7 @@ public final class Deliveries {
             Objects.requireNonNull(player, "player");
             body.add(Players.body(player.id(), player.name()));
         }
-        return Map.of("players", body);
+        return Collections.singletonMap("players", body);
     }
 
     /**
@@ -388,7 +389,7 @@ public final class Deliveries {
     }
 
     static Delivery toDelivery(Map<?, ?> data) {
-        Map<?, ?> player = data.get("player") instanceof Map ? (Map<?, ?>) data.get("player") : Map.of();
+        Map<?, ?> player = data.get("player") instanceof Map ? (Map<?, ?>) data.get("player") : Collections.emptyMap();
         List<DeliveryItem> items = new ArrayList<>();
         if (data.get("items") instanceof List) {
             for (Object item : (List<?>) data.get("items")) {

@@ -5,13 +5,46 @@ import java.util.Objects;
 /**
  * What a {@link DeliveryHandler} did with a delivery. Return one of {@link #delivered()},
  * {@link #retryLater(String)} or {@link #failed(String)}.
- *
- * @param type what happened
- * @param reason why it wasn't given, shown to your team; {@code null} for {@link Type#DELIVERED}
  */
-public record DeliveryOutcome(Type type, String reason) {
+public final class DeliveryOutcome {
 
     private static final DeliveryOutcome DELIVERED = new DeliveryOutcome(Type.DELIVERED, null);
+
+    private final Type type;
+    private final String reason;
+
+    /**
+     * Checks the values.
+     *
+     * @param type what happened
+     * @param reason why, at most 255 characters, or {@code null}
+     */
+    public DeliveryOutcome(Type type, String reason) {
+        Objects.requireNonNull(type, "type");
+        if (reason != null && reason.length() > 255) {
+            reason = reason.substring(0, 255);
+        }
+        this.type = type;
+        this.reason = reason;
+    }
+
+    /**
+     * Returns what happened.
+     *
+     * @return what happened
+     */
+    public Type type() {
+        return type;
+    }
+
+    /**
+     * Returns why it wasn't given, shown to your team; {@code null} for {@link Type#DELIVERED}.
+     *
+     * @return why, at most 255 characters
+     */
+    public String reason() {
+        return reason;
+    }
 
     /** What happened to a delivery. */
     public enum Type {
@@ -21,19 +54,6 @@ public record DeliveryOutcome(Type type, String reason) {
         RETRY_LATER,
         /** It can't be given. Your team sees it as failed on the dashboard and can retry or cancel it. */
         FAILED
-    }
-
-    /**
-     * Checks the values.
-     *
-     * @param type what happened
-     * @param reason why, at most 255 characters, or {@code null}
-     */
-    public DeliveryOutcome {
-        Objects.requireNonNull(type, "type");
-        if (reason != null && reason.length() > 255) {
-            reason = reason.substring(0, 255);
-        }
     }
 
     /**
@@ -63,5 +83,28 @@ public record DeliveryOutcome(Type type, String reason) {
      */
     public static DeliveryOutcome failed(String reason) {
         return new DeliveryOutcome(Type.FAILED, reason);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof DeliveryOutcome)) {
+            return false;
+        }
+        DeliveryOutcome other = (DeliveryOutcome) o;
+        return Objects.equals(type, other.type)
+                && Objects.equals(reason, other.reason);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(type, reason);
+    }
+
+    @Override
+    public String toString() {
+        return "DeliveryOutcome[type=" + type + ", reason=" + reason + "]";
     }
 }
