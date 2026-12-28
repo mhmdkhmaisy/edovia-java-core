@@ -58,3 +58,20 @@ jobs:
             "target/edovia-java-core-$VERSION-javadoc.jar" \
             --title "Edovia Java Core $VERSION" \
             --notes-file release-notes.md
+
+  # Posts the release to the Discord changelog. Needs the secret DISCORD_CHANGELOG_WEBHOOK.
+  discord:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Post to Discord
+        env:
+          DISCORD_CHANGELOG_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+        run: python3 .github/scripts/discord-changelog.py "Java library" F59E0B "$GITHUB_REF_NAME"
